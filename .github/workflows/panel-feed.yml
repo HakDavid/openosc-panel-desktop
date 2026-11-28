@@ -1,0 +1,53 @@
+name: Publish panel updates
+
+on:
+  schedule:
+    - cron: '29 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-feed
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: vars.PANEL_FEED_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm run panel:build -- --check
+      - uses: actions/upload-artifact@v6
+        with:
+          name: unsigned-panel
+          path: .panel-dev/panel.json.gz
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: unsigned-panel
+          path: release
+      - run: node scripts/publish-panel.ts release/panel.json.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PANEL_SIGNING_PRIVATE_KEY: ${{ secrets.PANEL_SIGNING_PRIVATE_KEY }}

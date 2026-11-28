@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import electron from 'electron';
+import { signBundle } from '../dist/panel-feed.js';
+import { PanelStore } from '../dist/panel-store.js';
 
 async function until(read, message) {
   const end = Date.now() + 30_000;
@@ -17,8 +21,8 @@ async function until(read, message) {
   throw new Error(message);
 }
 
-async function inspectPanel(profile, inspect) {
-  const child = spawn(electron, ['.', '--dev-panel', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
+async function inspectPanel(wrapper, profile, inspect) {
+  const child = spawn(electron, [wrapper, `--user-data-dir=${profile}`, '--remote-debugging-port=0',
     '--host-resolver-rules=MAP * ~NOTFOUND'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const exited = once(child, 'close');
   let logs = '';
@@ -52,7 +56,7 @@ async function inspectPanel(profile, inspect) {
         ws.send(JSON.stringify({ id: requestId, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
         return promise;
       };
-      await until(() => evaluate("document.getElementById('root')?.childElementCount > 0"), `Panel did not render. Electron output: ${logs}`);
+      await until(() => evaluate("document.getElementById('openosc-desktop-ready') !== null"), `Panel did not render. Electron output: ${logs}`);
       assert.deepEqual(await evaluate(`(async () => ({
         secure: isSecureContext, origin: location.origin, require: typeof require, process: typeof process,
         serial: Array.isArray(await navigator.serial.getPorts())
@@ -87,11 +91,37 @@ const indexedDb = (write) => `(async () => {
   }
 })()`;
 
-const profile = await mkdtemp(join(tmpdir(), 'openosc-desktop-smoke-'));
+const scratch = await mkdtemp(join(tmpdir(), 'openosc-desktop-smoke-'));
 try {
-  await inspectPanel(profile, (evaluate) => evaluate(indexedDb(true)));
-  await inspectPanel(profile, async (evaluate) => assert.equal(await evaluate(indexedDb(false)), 'saved'));
-  console.log('Electron rendered locally with external DNS disabled; Web Serial is exposed and IndexedDB persisted after restart.');
+  const wrapper = join(scratch, 'wrapper');
+  const profile = join(scratch, 'profile');
+  await mkdir(wrapper);
+  await cp('dist', join(wrapper, 'dist'), { recursive: true });
+  await copyFile('package.json', join(wrapper, 'package.json'));
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  await writeFile(join(wrapper, 'panel-public-key.pem'), publicKey);
+  const store = new PanelStore(join(profile, 'panel-cache'), publicKey);
+  const first = await readFile(join('.panel-dev', 'panel.json.gz'));
+  const firstManifest = signBundle(first, privateKey);
+  const panel = JSON.parse(gunzipSync(first).toString('utf8'));
+  const [major, minor, patch] = panel.version.split('.').map(Number);
+  const next = gzipSync(JSON.stringify({ ...panel, version: `${major}.${minor}.${patch + 1}` }));
+  const nextManifest = signBundle(next, privateKey);
+  await store.stage(await store.readState(), firstManifest, first);
+  await inspectPanel(wrapper, profile, async (evaluate) => {
+    await until(async () => (await store.readState()).current === firstManifest.release.sha256, 'First panel was not activated.');
+    await evaluate(indexedDb(true));
+  });
+  await store.stage(await store.readState(), nextManifest, next);
+  await inspectPanel(wrapper, profile, async (evaluate) => {
+    await until(async () => (await store.readState()).current === nextManifest.release.sha256, 'Next panel was not activated.');
+    assert.equal((await store.readState()).previous, firstManifest.release.sha256);
+    assert.equal(await evaluate(indexedDb(false)), 'saved');
+  });
+  console.log('Electron booted signed panels with external DNS disabled, exposed Web Serial, and preserved IndexedDB across a version swap.');
 } finally {
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

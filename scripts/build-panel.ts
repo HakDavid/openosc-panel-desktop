@@ -11,11 +11,16 @@ if (!npm) throw new Error('Run this script with npm run panel:build.');
 const args = process.argv.slice(2);
 const runChecks = args.includes('--check');
 const [requestedTag, output = '.panel-dev/panel.json.gz'] = args.filter((arg) => arg !== '--check');
-const response = requestedTag ? null : await fetch('https://api.github.com/repos/Fyfar/openosc-panel/releases/latest', {
-  signal: AbortSignal.timeout(30_000),
-});
-if (response && !response.ok) throw new Error(`Upstream release lookup failed (HTTP ${response.status}).`);
-const tag: unknown = requestedTag ?? (await response!.json()).tag_name;
+async function latestTag() {
+  const response = await fetch('https://api.github.com/repos/Fyfar/openosc-panel/releases/latest', {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Upstream release lookup failed (HTTP ${response.status}).`);
+  const release: unknown = await response.json();
+  if (!release || typeof release !== 'object' || !('tag_name' in release)) throw new Error('Upstream release has no tag.');
+  return release.tag_name;
+}
+const tag = requestedTag ?? await latestTag();
 if (typeof tag !== 'string' || !tag.startsWith('v') || !isVersion(tag.slice(1))) {
   throw new Error('Expected a stable upstream tag such as v0.18.1.');
 }
@@ -35,6 +40,12 @@ try {
   if (pwa.split(browserOnly).length !== 2) throw new Error('Upstream PWA bootstrap changed; review the desktop adaptation.');
   const desktopGuard = "if (import.meta.env.PROD && import.meta.env.VITE_OPENOSC_DESKTOP !== '1' && 'serviceWorker' in navigator) {";
   await writeFile(pwaPath, pwa.replace(browserOnly, desktopGuard));
+
+  const entryPath = join(checkout, 'src', 'main.tsx');
+  const entry = await readFile(entryPath, 'utf8');
+  const app = '<App />';
+  if (entry.split(app).length !== 2) throw new Error('Upstream panel entry changed; review the desktop readiness marker.');
+  await writeFile(entryPath, entry.replace(app, `${app}\n      <span id="openosc-desktop-ready" hidden />`));
 
   for (const args of [['ci'], ['run', 'build'], ...(runChecks ? [['run', 'check']] : [])]) {
     execFileSync(process.execPath, [npm, ...args], {
