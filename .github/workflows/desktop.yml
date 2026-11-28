@@ -34,25 +34,31 @@ jobs:
       - run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Read desktop version
+        id: desktop
+        shell: bash
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ runner.os }}-${{ runner.arch }}-setup
+          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-setup
           path: release/*-setup.exe
           if-no-files-found: error
       - name: Upload Windows portable executable
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ runner.os }}-${{ runner.arch }}-portable
+          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-portable
           path: release/*-portable.exe
           if-no-files-found: error
       - name: Upload macOS and Linux packages
         if: runner.os != 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
           path: |
             release/*.dmg
             release/*.zip
