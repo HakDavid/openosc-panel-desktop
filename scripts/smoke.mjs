@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,20 +22,22 @@ async function until(read, message) {
 }
 
 async function inspectPanel(wrapper, profile, inspect) {
-  const child = spawn(electron, [wrapper, `--user-data-dir=${profile}`, '--remote-debugging-port=0',
+  const child = spawn(electron, [wrapper, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--host-resolver-rules=MAP * ~NOTFOUND'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const exited = once(child, 'close');
   let logs = '';
   child.stderr.setEncoding('utf8').on('data', (data) => { logs += data; });
   try {
     const endpoint = await until(() => {
-      if (child.exitCode !== null) throw new Error(`Electron exited (${child.exitCode}): ${logs}`);
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`Electron exited (${child.exitCode ?? child.signalCode}).`);
+      }
       return /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(logs)?.[1];
     }, 'Electron debugging endpoint not available.');
     const page = await until(async () => {
       const response = await fetch(`http://127.0.0.1:${endpoint}/json/list`, { signal: AbortSignal.timeout(2000) });
       return (await response.json()).find((target) => target.url === 'openosc://panel/');
-    }, `Panel did not load. Electron output: ${logs}`);
+    }, 'Panel did not load.');
     const ws = new WebSocket(page.webSocketDebuggerUrl);
     try {
       await once(ws, 'open', { signal: AbortSignal.timeout(5000) });
@@ -56,7 +58,7 @@ async function inspectPanel(wrapper, profile, inspect) {
         ws.send(JSON.stringify({ id: requestId, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
         return promise;
       };
-      await until(() => evaluate("document.getElementById('openosc-desktop-ready') !== null"), `Panel did not render. Electron output: ${logs}`);
+      await until(() => evaluate("document.getElementById('openosc-desktop-ready') !== null"), 'Panel did not render.');
       assert.deepEqual(await evaluate(`(async () => ({
         secure: isSecureContext, origin: location.origin, require: typeof require, process: typeof process,
         serial: Array.isArray(await navigator.serial.getPorts())
@@ -65,8 +67,10 @@ async function inspectPanel(wrapper, profile, inspect) {
     } finally {
       ws.close();
     }
+  } catch (error) {
+    throw new Error(`${error.message}\nElectron stderr:\n${logs}`, { cause: error });
   } finally {
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
     await exited;
   }
 }
@@ -97,7 +101,12 @@ try {
   const profile = join(scratch, 'profile');
   await mkdir(wrapper);
   await cp('dist', join(wrapper, 'dist'), { recursive: true });
-  await copyFile('package.json', join(wrapper, 'package.json'));
+  const metadata = JSON.parse(await readFile('package.json', 'utf8'));
+  await writeFile(join(wrapper, 'package.json'), JSON.stringify({ ...metadata, main: 'smoke-entry.mjs' }));
+  await writeFile(join(wrapper, 'smoke-entry.mjs'), `
+globalThis.fetch = async () => { throw new Error('The update feed is offline in the smoke test.'); };
+await import('./dist/main.js');
+`);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
     publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -121,7 +130,7 @@ try {
     assert.equal((await store.readState()).previous, firstManifest.release.sha256);
     assert.equal(await evaluate(indexedDb(false)), 'saved');
   });
-  console.log('Electron booted signed panels with external DNS disabled, exposed Web Serial, and preserved IndexedDB across a version swap.');
+  console.log('Electron booted signed panels with network access blocked, exposed Web Serial, and preserved IndexedDB across a version swap.');
 } finally {
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -44,7 +44,7 @@ npm test
 npm run test:smoke
 ```
 
-Omit the tag to build the latest stable upstream release. The local development bundle is unsigned and is only accepted by `start:dev` in an unpackaged app. The smoke test uses temporary signing keys and an isolated profile, boots two signed versions with external DNS disabled, checks Web Serial availability, and verifies that IndexedDB data survives the version change. On headless Linux, run it under `xvfb-run -a`. The local panel build type-checks upstream; pass `--check` to run the full upstream checks too, as the publishing workflow does.
+Omit the tag to build the latest stable upstream release. The local development bundle is unsigned and is only accepted by `start:dev` in an unpackaged app. The smoke test uses temporary signing keys and an isolated profile, boots two signed versions with external DNS and update requests blocked, checks Web Serial availability, and verifies that IndexedDB data survives the version change. On headless Linux, run it under `xvfb-run -a`. The local panel build type-checks upstream; pass `--check` to run the full upstream checks too, as the publishing workflow does.
 
 ## Publish panel updates
 
