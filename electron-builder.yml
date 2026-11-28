@@ -6,6 +6,7 @@ files:
   - dist/**
   - package.json
   - panel-public-key.pem
+  - desktop-public-key.pem
 win:
   target:
     - nsis

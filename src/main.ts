@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
 import { decodePanel, type Panel } from './bundle.ts';
+import { downloadDesktopUpdate, fetchDesktopUpdate, verifyDesktopFile, type DesktopAsset } from './desktop-updates.ts';
 import { isLanguage, languageForLocale, languageNames, translate, type Language, type Translate } from './i18n.ts';
 import { DESKTOP_URL, isPanelUrl, PANEL_URL, SCHEME, servePanel, statusPage } from './panel-origin.ts';
 import { isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
@@ -16,6 +17,7 @@ const embeddedPanel = join(app.getAppPath(), 'local-panel', 'panel.json.gz');
 const local = app.isPackaged && existsSync(embeddedPanel);
 const localPanelPath = local ? embeddedPanel : dev ? join(app.getAppPath(), '.panel-dev', 'panel.json.gz') : null;
 const portableDirectory = app.isPackaged && process.platform === 'win32' ? process.env.PORTABLE_EXECUTABLE_DIR : undefined;
+const desktopUpdates = app.isPackaged && !local && process.platform === 'win32' && process.arch === 'x64';
 const PARTITION = 'persist:openosc-panel';
 const UPDATE_INTERVAL = 4 * 60 * 60 * 1000;
 let window: BrowserWindow | null = null;
@@ -25,6 +27,7 @@ let booted = false;
 let updateBusy = false;
 let settingsBusy = false;
 let storagePending = false;
+let desktopLaunch: { path: string; asset: DesktopAsset } | null = null;
 let settings = defaultSettings();
 let systemLanguage: Language = 'en';
 const activeLanguage = () => settings.language ?? systemLanguage;
@@ -142,13 +145,13 @@ async function panelAction(current: BrowserWindow, action: () => Promise<void>, 
   }
 }
 
-function checkUpdates(manual: boolean) {
+async function checkUpdates(manual: boolean) {
   const current = window;
   if (!current || !updater || !panel) return;
   const version = panel.version;
   const feed = updater;
   let approved = false;
-  void panelAction(current, async () => {
+  await panelAction(current, async () => {
     const result = await feed.check(version, manual, async (candidate) => {
       approved = await ask(current, t('updateAvailable', { version: candidate }), t('updateAfterRestart'), t('download'));
       return approved;
@@ -159,6 +162,60 @@ function checkUpdates(manual: boolean) {
       await tell(current, t('noUpdate'), t('currentVersion', { version }));
     }
   }, () => manual || approved).catch((error: unknown) => report(t('updateStatusFailed'), error));
+}
+
+async function checkDesktopUpdates(manual: boolean) {
+  const current = window;
+  if (!desktopUpdates || !current || current.isDestroyed() || !booted || settingsBusy || updateBusy || desktopLaunch) return;
+  const lifetime = new AbortController();
+  const onClose = () => lifetime.abort();
+  current.once('closed', onClose);
+  const version = app.getVersion();
+  let approved = false;
+  updateBusy = true;
+  setMenu();
+  try {
+    const key = await readFile(join(app.getAppPath(), 'desktop-public-key.pem'), 'utf8');
+    const release = await fetchDesktopUpdate(version, key);
+    if (!release) {
+      if (manual) await tell(current, t('desktopNoUpdate'), t('currentVersion', { version }));
+      return;
+    }
+    approved = await ask(current, t('desktopUpdateAvailable', { version: release.version }), t('desktopDownloadDetail'), t('download'));
+    if (!approved) return;
+    const variant = portableDirectory === undefined ? 'setup' : 'portable';
+    const destination = portableDirectory ?? join(app.getPath('userData'), 'desktop-updates');
+    current.setProgressBar(2);
+    const path = await downloadDesktopUpdate(release, variant, destination, lifetime.signal);
+    if (!current.isDestroyed()) current.setProgressBar(-1);
+    if (await ask(current, t('desktopUpdateReady'), `${path}\n\n${t('desktopLaunchDetail')}`, t('desktopLaunch'))) {
+      desktopLaunch = { path, asset: release[variant] };
+      app.quit();
+    }
+  } catch (error) {
+    if (!lifetime.signal.aborted) {
+      console.error('Desktop update failed:', error);
+      if (manual || approved) report(t('desktopUpdateFailed'), error);
+    }
+  } finally {
+    current.removeListener('closed', onClose);
+    if (!current.isDestroyed()) current.setProgressBar(-1);
+    updateBusy = false;
+    setMenu();
+  }
+}
+
+async function launchDesktopUpdate(pending: NonNullable<typeof desktopLaunch>) {
+  try {
+    await verifyDesktopFile(pending.path, pending.asset);
+    app.releaseSingleInstanceLock();
+    const error = await shell.openPath(pending.path);
+    if (error) throw new Error(error);
+  } catch (error) {
+    report(t('desktopLaunchFailed'), error);
+  } finally {
+    app.exit();
+  }
 }
 
 function rollback() {
@@ -199,6 +256,7 @@ function setMenu() {
       { label: t('usePrevious'), enabled: ready && updater?.canRollback === true, click: rollback },
     ] },
     { label: t('settings'), submenu: [
+      ...(desktopUpdates ? [{ label: t('checkDesktopUpdates'), enabled: ready, click: () => { void checkDesktopUpdates(true); } }] : []),
       { label: t('language'), submenu: [
         { label: t('systemLanguage'), type: 'radio', checked: settings.language === null, click: () => void changeLanguage(null) },
         ...Object.entries(languageNames).map(([language, label]) => ({
@@ -288,7 +346,7 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
     booted = true;
     setMenu();
     if (restored) await tell(current, t('restored'));
-    if (updater) setImmediate(() => checkUpdates(false));
+    setImmediate(() => { void checkUpdates(false).then(() => checkDesktopUpdates(false)); });
     return;
   }
 }
@@ -322,6 +380,7 @@ async function showWindow() {
       buttons: [t('stay'), t('leave')], defaultId: 0, cancelId: 0,
     });
     if (choice === 1) event.preventDefault();
+    else desktopLaunch = null;
   });
   contents.on('render-process-gone', (_event, details) => {
     const error = new Error(t('rendererDetail', { reason: details.reason }));
@@ -338,6 +397,13 @@ async function showWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  app.on('will-quit', (event) => {
+    if (!desktopLaunch) return;
+    event.preventDefault();
+    const pending = desktopLaunch;
+    desktopLaunch = null;
+    void launchDesktopUpdate(pending);
+  });
   app.on('second-instance', () => {
     if (window?.isMinimized()) window.restore();
     window?.focus();

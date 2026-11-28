@@ -28,3 +28,11 @@ Run `npm run package` on each target OS to write installers to `release/`. The [
 The run's **Artifacts** section lists ZIP downloads named `desktop-<version>-<os>-<arch>`, using the desktop version from `package.json`. On Windows, the installer and portable executable are uploaded separately, with `-setup` and `-portable` suffixes. Sign in to GitHub to download an artifact.
 
 For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.3.0`), not to `panel-feed`.
+
+### Windows desktop update channel
+
+1. In GitHub, create the `windows-desktop-release` Actions environment, restrict deployments to `main`, and add `DESKTOP_SIGNING_PRIVATE_KEY` as an environment secret. Its Ed25519 public key must match `desktop-public-key.pem`. Do not reuse the panel-feed key or commit either private key.
+2. Set the intended stable version in `package.json` and `package-lock.json`. Run **Prepare Windows desktop release** on `main`. It builds the x64 installer and portable executable, signs a manifest containing their sizes and SHA-256 digests, and creates a draft `desktop-v<version>` release.
+3. Test both executables before publishing the draft as the **latest** stable release. Do not mark the `panel-feed` prerelease as latest. Clients ignore same or older versions and read `desktop-manifest.json` from the latest stable release. Keep the executable names unchanged, and do not replace assets of an already published version.
+
+The update signature verifies the exact files the client downloads. It does not sign the `.exe` for Windows or remove operating-system warnings. If adding Authenticode signing, sign the executables before generating `desktop-manifest.json`.

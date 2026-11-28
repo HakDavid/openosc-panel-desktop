@@ -10,10 +10,10 @@ Install a signed desktop release for your OS when one is available. The first la
 
 **Version 0.3.0 test downloads (unsigned):**
 
-- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265688077) — extract the ZIP and run `-setup.exe`.
-- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265822732) — extract the ZIP and run `-portable.exe` without installing.
-- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265812580) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
-- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15266165739) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
+- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15265624810) — extract the ZIP and run `-setup.exe`.
+- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15265909202) — extract the ZIP and run `-portable.exe` without installing.
+- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15266152371) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
+- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15264969849) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
 
 Sign in to GitHub to download these ZIPs. If a link has expired or you want a newer build, open the [desktop workflow](https://github.com/HakDavid/openosc-panel-desktop/actions/workflows/desktop.yml), select a successful run on `main`, and look under **Artifacts**.
 
@@ -41,7 +41,7 @@ No physical device was available for development. USB communication, reconnects 
 - **Later** keeps the current version. **Download** verifies and stages the update; it does not reload the open panel. Quit and reopen the app when you are ready to switch. A version that fails verification or startup does not replace the last working version.
 - **Panel → Use Previous Panel Version** stages a rollback. A rollback does not delete saved recordings, but an older panel might not understand data written by a future version. Export important measurements before switching.
 - Downloaded panel builds and the Chromium profile are separate. The same local origin and profile are kept across updates, including the panel's saved multimeter recordings. Upstream does not save settings, scope captures or Bode results between visits. Data from the browser-hosted panel is not imported automatically.
-- Electron wrapper updates are installed separately. This app does not download new versions of itself.
+- Windows x64 builds that include the desktop updater check for a newer desktop release in the background on startup. You can also use **Settings → Check for Desktop App Updates**. The download and the launch each require confirmation. Portable updates are placed next to your current executable, without replacing it. The verification uses the project's update signature, not a Windows Authenticode signature. Linux, macOS and local test builds still update manually.
 
 ### Desktop settings
 

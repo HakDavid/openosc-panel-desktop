@@ -4,3 +4,4 @@ release/
 .panel-dev/
 *.pem
 !panel-public-key.pem
+!desktop-public-key.pem

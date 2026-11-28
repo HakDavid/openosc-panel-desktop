@@ -58,8 +58,7 @@ export const isNewer = (candidate: string, current: string) => {
   return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
 };
 
-async function download(name: string, limit: number, transport: typeof fetch) {
-  const response = await transport(new URL(name, FEED_URL), { signal: AbortSignal.timeout(30_000), cache: 'no-store' });
+export async function readDownload(response: Response, name: string, limit: number) {
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Error(`Could not download ${name} (HTTP ${response.status}).`);
@@ -78,6 +77,12 @@ async function download(name: string, limit: number, transport: typeof fetch) {
   } finally {
     await reader.cancel();
   }
+}
+
+async function download(name: string, limit: number, transport: typeof fetch) {
+  return readDownload(await transport(new URL(name, FEED_URL), {
+    signal: AbortSignal.timeout(30_000), cache: 'no-store',
+  }), name, limit);
 }
 
 export async function fetchManifest(publicKey: string, transport = fetch) {
