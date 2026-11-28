@@ -12,10 +12,17 @@ export const isMissing = (error: unknown) =>
 export function panelCacheRoot(userData: string, portableDirectory?: string) {
   if (portableDirectory === undefined) return join(userData, 'panel-cache');
   if (!isAbsolute(portableDirectory)) throw new Error('The portable executable directory is not an absolute path.');
-  return join(portableDirectory, 'OpenOsc_PanelRepositories');
+  return join(portableDirectory, PANEL_CACHE_DIRECTORY);
 }
 
-async function atomicWrite(path: string, content: string | Buffer) {
+const PANEL_CACHE_DIRECTORY = 'OpenOsc_PanelRepositories';
+
+export function customPanelCacheRoot(parentDirectory: string) {
+  if (!isAbsolute(parentDirectory)) throw new Error('The selected storage directory is not an absolute path.');
+  return join(parentDirectory, PANEL_CACHE_DIRECTORY);
+}
+
+export async function atomicWrite(path: string, content: string | Buffer) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, content, { flag: 'wx', flush: true });

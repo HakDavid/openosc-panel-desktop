@@ -1,11 +1,12 @@
 import { BrowserWindow, dialog, type SerialPort, type Session, type WebContents } from 'electron';
+import type { Translate } from './i18n.ts';
 import { isPanelUrl } from './panel-origin.ts';
 
 // Electron exposes numeric USB IDs as decimal strings.
 const supported = (port: SerialPort) =>
   port.vendorId === String(0x0483) && port.productId === String(0x572a);
 
-export function configureSerial(session: Session, getPanelContents: () => WebContents | undefined) {
+export function configureSerial(session: Session, getPanelContents: () => WebContents | undefined, t: Translate) {
   const allowed = (contents: WebContents | null, url: string) =>
     contents === getPanelContents() && isPanelUrl(url);
 
@@ -24,10 +25,10 @@ export function configureSerial(session: Session, getPanelContents: () => WebCon
     const choices = ports.filter(supported);
     void dialog.showMessageBox(parent, {
       type: choices.length ? 'question' : 'info',
-      title: 'Connect OpenOSC device',
-      message: choices.length ? 'Choose an OpenOSC serial port.' : 'No supported OpenOSC serial port was found.',
-      detail: choices.length ? undefined : 'Check the USB cable and enable USB on the device, then try again.',
-      buttons: ['Cancel', ...choices.map((port) => port.displayName ? `${port.displayName} (${port.portName})` : port.portName)],
+      title: t('connectDevice'),
+      message: t(choices.length ? 'choosePort' : 'noPort'),
+      detail: choices.length ? undefined : t('checkUsb'),
+      buttons: [t('cancel'), ...choices.map((port) => port.displayName ? `${port.displayName} (${port.portName})` : port.portName)],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
@@ -35,6 +36,7 @@ export function configureSerial(session: Session, getPanelContents: () => WebCon
       callback(allowed(contents, contents.isDestroyed() ? '' : contents.getURL()) ? choices[response - 1]?.portId ?? '' : '');
     }, (error: unknown) => {
       console.error('Could not display serial-port picker:', error);
+      dialog.showErrorBox(t('connectDevice'), t('serialPickerFailed'));
       callback('');
     });
   });

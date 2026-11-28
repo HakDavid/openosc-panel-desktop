@@ -1,13 +1,15 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
 import { decodePanel, type Panel } from './bundle.ts';
+import { isLanguage, languageNames, translate, type Language, type Translate } from './i18n.ts';
 import { DESKTOP_URL, isPanelUrl, PANEL_URL, SCHEME, servePanel, statusPage } from './panel-origin.ts';
 import { isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
 import { PanelUpdater } from './panel-updater.ts';
 import { configureSerial } from './serial.ts';
+import { configuredCacheRoot, defaultSettings, prepareStorage, readSettings, saveSettings, settingsPath, type Settings } from './settings.ts';
 
 const dev = !app.isPackaged && process.argv.includes('--dev-panel');
 const embeddedPanel = join(app.getAppPath(), 'local-panel', 'panel.json.gz');
@@ -21,6 +23,12 @@ let panel: Panel | null = null;
 let updater: PanelUpdater | null = null;
 let booted = false;
 let updateBusy = false;
+let settingsBusy = false;
+let storagePending = false;
+let settings = defaultSettings();
+const t: Translate = (key, values) => translate(settings.language, key, values);
+const preferencesPath = () => settingsPath(app.getPath('userData'), portableDirectory);
+const cacheRoot = (preferences = settings) => configuredCacheRoot(app.getPath('userData'), preferences, portableDirectory);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -32,38 +40,100 @@ const report = (title: string, error: unknown) => {
   dialog.showErrorBox(title, errorText(error));
 };
 
-async function createUpdater() {
-  const key = await readFile(join(app.getAppPath(), 'panel-public-key.pem'), 'utf8').catch((error: unknown) => {
-    if (isMissing(error)) throw new Error('This build has no panel signing key. Install a release with a configured update feed, or use the local development build.');
+function readSigningKey() {
+  return readFile(join(app.getAppPath(), 'panel-public-key.pem'), 'utf8').catch((error: unknown) => {
+    if (isMissing(error)) throw new Error(t('noSigningKey'));
     throw error;
   });
+}
+
+async function createUpdater() {
+  const key = await readSigningKey();
   const userData = app.getPath('userData');
-  const root = panelCacheRoot(userData, portableDirectory);
-  if (portableDirectory !== undefined) {
+  const root = cacheRoot();
+  if (portableDirectory !== undefined && settings.storageParent === null) {
     await new PanelStore(root, key).importLegacy(new PanelStore(panelCacheRoot(userData), key));
   }
   return new PanelUpdater(root, key);
 }
 
 async function tell(current: BrowserWindow, message: string, detail?: string) {
-  if (!current.isDestroyed()) await dialog.showMessageBox(current, { type: 'info', message, detail, noLink: true });
+  if (!current.isDestroyed()) await dialog.showMessageBox(current, { type: 'info', message, detail, buttons: [t('ok')], noLink: true });
 }
 
-async function ask(current: BrowserWindow, message: string, detail: string, accept: string) {
+async function ask(current: BrowserWindow, message: string, detail: string, accept: string, cancel = t('later')) {
   if (current.isDestroyed()) return false;
   return (await dialog.showMessageBox(current, {
-    type: 'question', message, detail, buttons: ['Later', accept], defaultId: 0, cancelId: 0, noLink: true,
+    type: 'question', message, detail, buttons: [cancel, accept], defaultId: 0, cancelId: 0, noLink: true,
   })).response === 1 && !current.isDestroyed();
 }
 
+async function commitSettings(next: Settings) {
+  try {
+    await saveSettings(preferencesPath(), next);
+    settings = next;
+    return true;
+  } catch (error) {
+    report(t('settingsWriteFailed'), error);
+    return false;
+  }
+}
+
+async function changeLanguage(language: Language) {
+  if (settingsBusy || language === settings.language) return;
+  settingsBusy = true;
+  try {
+    await commitSettings({ ...settings, language });
+  } finally {
+    settingsBusy = false;
+    setMenu();
+  }
+}
+
+async function changeStorage(current: BrowserWindow, reset = false) {
+  if (localPanelPath || updateBusy || settingsBusy || storagePending || current.isDestroyed()) return;
+  settingsBusy = true;
+  try {
+    setMenu();
+    const previous = cacheRoot();
+    let storageParent: string | null = null;
+    if (!reset) {
+      const { canceled, filePaths } = await dialog.showOpenDialog(current, {
+        title: t('storagePickerTitle'), buttonLabel: t('storagePickerButton'),
+        defaultPath: dirname(previous), properties: ['openDirectory', 'createDirectory'],
+      });
+      if (canceled || current.isDestroyed()) return;
+      if (!filePaths[0]) throw new Error('The folder picker returned no path.');
+      storageParent = filePaths[0];
+    }
+
+    const next = { ...settings, storageParent };
+    const destination = cacheRoot(next);
+    if (next.storageParent === settings.storageParent) return;
+    if (!await ask(current, t('storageQuestion'), `${destination}\n\n${t('storageCopy')}`, t('confirmStorage'), t('cancel'))) return;
+    if (relative(previous, destination) !== '') await prepareStorage(destination, previous, await readSigningKey());
+    if (!await commitSettings(next)) return;
+    if (booted) {
+      storagePending = true;
+      await tell(current, t('storageChanged'), t('reopen'));
+    } else updater = null;
+  } catch (error) {
+    report(t('storageFailed'), error);
+  } finally {
+    settingsBusy = false;
+    setMenu();
+  }
+}
+
 async function panelAction(current: BrowserWindow, action: () => Promise<void>, shouldNotify: () => boolean) {
-  if (updateBusy || !booted || current.isDestroyed()) return;
+  if (updateBusy || settingsBusy || storagePending || !booted || current.isDestroyed()) return;
   updateBusy = true;
   try {
+    setMenu();
     await action();
   } catch (error) {
     console.error('Panel update action failed:', error);
-    if (shouldNotify()) await tell(current, 'The panel update could not be completed. Your current version is still active.', errorText(error));
+    if (shouldNotify()) await tell(current, t('updateFailed'), errorText(error));
   } finally {
     updateBusy = false;
     setMenu();
@@ -78,16 +148,15 @@ function checkUpdates(manual: boolean) {
   let approved = false;
   void panelAction(current, async () => {
     const result = await feed.check(version, manual, async (candidate) => {
-      approved = await ask(current, `OpenOSC Panel ${candidate} is available.`,
-        'Download and verify the update now. It will be used the next time you quit and reopen the application.', 'Download');
+      approved = await ask(current, t('updateAvailable', { version: candidate }), t('updateAfterRestart'), t('download'));
       return approved;
     });
     if (result === 'staged' || (manual && result === 'pending')) {
-      await tell(current, 'A panel version is ready.', 'Quit and reopen OpenOSC Panel Desktop when you are ready to switch.');
+      await tell(current, t('versionReady'), t('reopen'));
     } else if (manual && result === 'latest') {
-      await tell(current, 'No newer panel version is available.', `Current version: ${version}.`);
+      await tell(current, t('noUpdate'), t('currentVersion', { version }));
     }
-  }, () => manual || approved).catch((error: unknown) => report('Could not show panel update status', error));
+  }, () => manual || approved).catch((error: unknown) => report(t('updateStatusFailed'), error));
 }
 
 function rollback() {
@@ -95,29 +164,60 @@ function rollback() {
   const feed = updater;
   if (!current || !feed) return;
   void panelAction(current, async () => {
-    if (await feed.rollback((previous) => ask(current, `Use OpenOSC Panel ${previous} on the next launch?`,
-      'Saved data will not be deleted. Export any important measurements before switching to an older version.', 'Use Previous Version'))) {
-      await tell(current, 'The previous panel version is ready.', 'Quit and reopen OpenOSC Panel Desktop to switch.');
+    if (await feed.rollback((version) => ask(current, t('rollbackQuestion', { version }), t('rollbackDetail'), t('usePrevious')))) {
+      await tell(current, t('rollbackReady'), t('reopen'));
     }
-  }, () => true).catch((error: unknown) => report('Could not show panel rollback status', error));
+  }, () => true).catch((error: unknown) => report(t('rollbackStatusFailed'), error));
+}
+
+const nativeLabels = new Map<string, Parameters<Translate>[0]>([
+  ['about', 'about'], ['services', 'services'], ['hide', 'hide'], ['hideothers', 'hideOthers'],
+  ['unhide', 'unhide'], ['close', 'close'], ['quit', 'quit'], ['undo', 'undo'], ['redo', 'redo'],
+  ['cut', 'cut'], ['copy', 'copy'], ['paste', 'paste'], ['pasteandmatchstyle', 'pasteAndMatchStyle'],
+  ['delete', 'delete'], ['selectall', 'selectAll'], ['speech', 'speech'],
+  ['startspeaking', 'startSpeaking'], ['stopspeaking', 'stopSpeaking'],
+]);
+
+function localizeNativeMenu(menu: Menu) {
+  for (const item of menu.items) {
+    const label = nativeLabels.get(item.role?.toLowerCase() ?? '');
+    if (label) item.label = t(label);
+    if (item.submenu) localizeNativeMenu(item.submenu);
+  }
 }
 
 function setMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  const ready = booted && !storagePending && !updateBusy && !settingsBusy;
+  const menu = Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-    { role: 'fileMenu' }, { role: 'editMenu' },
-    { label: 'Panel', submenu: [
-      { label: panel ? `OpenOSC Panel ${panel.version}${local ? ' (Local Build)' : dev ? ' (Development)' : ''}` : 'No panel loaded', enabled: false },
-      { label: 'Check for Panel Updates', enabled: booted && !!updater, click: () => checkUpdates(true) },
-      { label: 'Use Previous Panel Version', enabled: booted && updater?.canRollback === true, click: rollback },
+    { role: 'fileMenu', label: t('file') }, { role: 'editMenu', label: t('edit') },
+    { label: t('panel'), submenu: [
+      { label: panel ? `OpenOSC Panel ${panel.version}${local ? ` (${t('localBuild')})` : dev ? ` (${t('development')})` : ''}` : t('noPanel'), enabled: false },
+      { label: t('checkUpdates'), enabled: ready && !!updater, click: () => checkUpdates(true) },
+      { label: t('usePrevious'), enabled: ready && updater?.canRollback === true, click: rollback },
     ] },
-  ]));
+    { label: t('settings'), submenu: [
+      { label: t('language'), submenu: Object.entries(languageNames).map(([language, label]) => ({
+        label, type: 'radio' as const, checked: language === settings.language,
+        click: () => { if (isLanguage(language)) void changeLanguage(language); },
+      })) },
+      { label: t('storageFolder'), enabled: booted && !localPanelPath, submenu: [
+        { label: t('selectedStorage'), click: () => {
+          if (window) void tell(window, t('storageHere'), cacheRoot()).catch((error: unknown) => report(t('storageFailed'), error));
+        } },
+        { label: t('chooseStorage'), enabled: ready, click: () => { if (window) void changeStorage(window); } },
+        { label: t('resetStorage'), enabled: ready && settings.storageParent !== null, click: () => { if (window) void changeStorage(window, true); } },
+      ] },
+    ] },
+  ]);
+  localizeNativeMenu(menu);
+  Menu.setApplicationMenu(menu);
 }
 
 function openExternal(url: string) {
   const target = URL.parse(url);
   if (target?.protocol !== 'https:' || target.username || target.password) return;
-  void shell.openExternal(target.href).catch((error: unknown) => report('Could not open link', error));
+  void shell.openExternal(target.href).catch((error: unknown) => report(t('linkFailed'), error));
 }
 
 async function mountPanel(current: BrowserWindow, candidate: Panel, signal: AbortSignal) {
@@ -135,7 +235,7 @@ async function mountPanel(current: BrowserWindow, candidate: Panel, signal: Abor
   };
   try {
     if (await Promise.race([probing(), delay(10_000, false, { signal: deadline })])) return;
-    throw new Error(`OpenOSC Panel ${candidate.version} did not finish starting.`);
+    throw new Error(t('didNotStart', { version: candidate.version }));
   } finally {
     timer.abort();
   }
@@ -162,11 +262,18 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
       panel = null;
       console.error('Could not start OpenOSC Panel:', error);
       await current.loadURL(DESKTOP_URL);
+      const detail = localPanelPath
+        ? t(local ? 'rebuildLocal' : 'buildDev')
+        : `${t('needsFeed')}\n${t('writableStorage', { path: settings.storageParent ?? portableDirectory ?? app.getPath('userData') })}`;
       const { response } = await dialog.showMessageBox(current, {
-        type: 'error', title: 'OpenOSC Panel Desktop', message: 'The local panel is unavailable.',
-        detail: `${errorText(error)}\n\n${local ? 'Rebuild the local Windows package.' : dev ? 'Build the local development panel first.' : 'The first launch needs an internet connection and a published panel release.'}${!local && portableDirectory !== undefined ? ' The folder next to the portable executable must be writable.' : ''}`,
-        buttons: ['Quit', 'Try Again'], defaultId: 1, cancelId: 0, noLink: true,
+        type: 'error', title: 'OpenOSC Panel Desktop', message: t('panelUnavailable'),
+        detail: `${errorText(error)}\n\n${detail}`,
+        buttons: [t('quit'), t('retry'), ...(!localPanelPath ? [t('chooseStorage')] : [])], defaultId: 1, cancelId: 0, noLink: true,
       });
+      if (response === 2) {
+        await changeStorage(current);
+        continue;
+      }
       if (response !== 1) {
         app.quit();
         return;
@@ -175,7 +282,7 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
     }
     booted = true;
     setMenu();
-    if (restored) await tell(current, 'A panel version failed to start. Your last working version is active.');
+    if (restored) await tell(current, t('restored'));
     if (updater) setImmediate(() => checkUpdates(false));
     return;
   }
@@ -206,15 +313,14 @@ async function showWindow() {
   });
   contents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(current, {
-      type: 'warning', title: 'Unsaved panel data',
-      message: 'The panel has unsaved data. Leave this page anyway?',
-      buttons: ['Stay', 'Leave'], defaultId: 0, cancelId: 0,
+      type: 'warning', title: t('unsavedTitle'), message: t('unsavedMessage'),
+      buttons: [t('stay'), t('leave')], defaultId: 0, cancelId: 0,
     });
     if (choice === 1) event.preventDefault();
   });
   contents.on('render-process-gone', (_event, details) => {
-    const error = new Error(`Renderer exited (${details.reason}). Reopen the panel to reconnect.`);
-    if (booted) report('The panel stopped unexpectedly', error);
+    const error = new Error(t('rendererDetail', { reason: details.reason }));
+    if (booted) report(t('rendererStopped'), error);
     else console.error('Could not start panel renderer:', error);
   });
   try {
@@ -233,13 +339,17 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.whenReady().then(async () => {
+    settings = await readSettings(preferencesPath()).catch((error: unknown) => {
+      report(t('settingsReadFailed'), error);
+      return defaultSettings();
+    });
     const panelSession = session.fromPartition(PARTITION);
     panelSession.protocol.handle(SCHEME, (request) =>
-      request.method === 'GET' && request.url === DESKTOP_URL ? statusPage() : servePanel(request, panel));
-    configureSerial(panelSession, () => window?.webContents);
+      request.method === 'GET' && request.url === DESKTOP_URL ? statusPage(settings.language) : servePanel(request, panel));
+    configureSerial(panelSession, () => window?.webContents, t);
     setMenu();
     setInterval(() => checkUpdates(false), UPDATE_INTERVAL).unref();
-    app.on('activate', () => void showWindow().catch((error: unknown) => report('Could not open panel', error)));
+    app.on('activate', () => void showWindow().catch((error: unknown) => report(t('openPanelFailed'), error)));
     await showWindow();
-  }).catch((error: unknown) => report('Could not open panel', error));
+  }).catch((error: unknown) => report(t('openPanelFailed'), error));
 }

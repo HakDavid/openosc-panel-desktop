@@ -34,6 +34,12 @@ No physical device was available for development. USB communication, reconnects 
 - Downloaded panel builds and the Chromium profile are separate. The same local origin and profile are kept across updates, including the panel's saved multimeter recordings. Upstream does not save settings, scope captures or Bode results between visits. Data from the browser-hosted panel is not imported automatically.
 - Electron wrapper updates are installed separately. This app does not download new versions of itself.
 
+### Desktop settings
+
+- **Settings → Language** switches the desktop menus, startup screen and dialogs between English (the default), Czech and German. The upstream OpenOSC web panel remains in English.
+- **Settings → Panel Storage Folder → Choose Storage Folder…** lets you select a parent folder. The app creates `OpenOsc_PanelRepositories` inside it. If that location has no panel cache, verified versions are copied from the old cache. If it already has a cache, the app uses that cache without replacing it. The original folder is not deleted. Use **Use Default Storage Folder** to restore the normal location. Quit and reopen the app to apply a folder change.
+- Folder selection is available in installed and portable downloads, not in local development builds that bundle the panel. Language and folder preferences are kept in the user profile. Each Windows portable location has its own preferences, so moving its executable and default cache does not necessarily transfer a custom folder selection. Changing the cache location does not move recordings.
+
 ## Development
 
 Requires Node.js 24 or later, npm, Git, and a desktop environment to run Electron.
