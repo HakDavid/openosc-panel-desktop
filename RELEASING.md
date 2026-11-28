@@ -25,4 +25,6 @@ Once configured, publishing a panel version does not require a new desktop packa
 
 Run `npm run package` on each target OS to write installers to `release/`. The [desktop workflow](.github/workflows/desktop.yml) runs tests and uploads unsigned build artifacts for inspection. It does not publish an end-user release. An installer built without the configured panel public key cannot download the panel.
 
+On Windows, the same build uploads two separate ZIP downloads in the run's **Artifacts** section: `desktop-Windows-<arch>-setup` for the installer and `desktop-Windows-<arch>-portable` for the portable executable. Sign in to GitHub to download an artifact.
+
 For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.1.0`), not to `panel-feed`.
