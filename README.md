@@ -25,7 +25,9 @@ Sign in to GitHub to download these ZIPs. If a link has expired or you want a ne
 
 These are packaging targets, not a claim that every OS or architecture has been tested. CI builds for the architecture of each host runner. No-install distributions still keep their Chromium profile on the current computer; copying the executable does **not** copy settings or recordings.
 
-On Windows, the portable build shows a splash screen while unpacking the app. It stores downloaded panel versions in `OpenOsc_PanelRepositories`, beside the `.exe`. Keep that folder with the executable when moving it for offline use. The executable's directory must be writable to download or update the panel. When the portable cache is not present yet, valid versions from the older profile cache are copied, not moved. Installed builds and the other no-install builds still keep their panel cache in the user profile.
+On Windows, the portable `.exe` unpacks Electron and the app into a temporary folder at each launch, even if you have already extracted the download ZIP. The splash screen is shown during this step. In a local Windows test, the main window appeared after 14-19 seconds from the portable `.exe`, compared with about half a second when launching the same build from its unpacked folder. These timings measure when the window appears, not when the panel finishes loading. For faster startup, use the installer, which unpacks the app only once.
+
+The Windows portable build stores downloaded panel versions in `OpenOsc_PanelRepositories`, beside the `.exe`. Keep that folder with the executable when moving it for offline use. The executable's directory must be writable to download or update the panel. When the portable cache is not present yet, valid versions from the older profile cache are copied, not moved. Installed builds and the other no-install builds still keep their panel cache in the user profile.
 
 ### Connect a device
 
