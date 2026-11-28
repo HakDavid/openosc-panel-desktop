@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'elec
 import { decodePanel, type Panel } from './bundle.ts';
 import { downloadDesktopUpdate, fetchDesktopUpdate, verifyDesktopFile, type DesktopAsset } from './desktop-updates.ts';
 import { isLanguage, languageForLocale, languageNames, translate, type Language, type Translate } from './i18n.ts';
+import { DESKTOP_TITLE, panelBrandingScript } from './panel-branding.ts';
 import { DESKTOP_URL, isPanelUrl, PANEL_URL, SCHEME, servePanel, statusPage } from './panel-origin.ts';
 import { isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
 import { PanelUpdater } from './panel-updater.ts';
@@ -343,7 +344,7 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
         ? t(local ? 'rebuildLocal' : 'buildDev')
         : `${t('needsFeed')}\n${t('writableStorage', { path: settings.storageParent ?? portableDirectory ?? app.getPath('userData') })}`;
       const { response } = await dialog.showMessageBox(current, {
-        type: 'error', title: 'OpenOSC Panel Desktop', message: t('panelUnavailable'),
+        type: 'error', title: DESKTOP_TITLE, message: t('panelUnavailable'),
         detail: `${errorText(error)}\n\n${detail}`,
         buttons: [t('quit'), t('retry'), ...(!localPanelPath ? [t('chooseStorage')] : [])], defaultId: 1, cancelId: 0, noLink: true,
       });
@@ -369,7 +370,7 @@ async function showWindow() {
   if (window) return;
   const current = new BrowserWindow({
     width: 1200, height: 800, minWidth: 700, minHeight: 500,
-    backgroundColor: '#0d1117',
+    title: DESKTOP_TITLE, backgroundColor: '#0d1117',
     webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   window = current;
@@ -378,7 +379,15 @@ async function showWindow() {
     lifetime.abort();
     window = null;
   });
+  current.on('page-title-updated', (event) => event.preventDefault());
   const contents = current.webContents;
+  contents.on('dom-ready', () => {
+    if (isPanelUrl(contents.getURL())) {
+      void contents.executeJavaScriptInIsolatedWorld(1001, [{ code: panelBrandingScript }]).catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.warn('Could not apply desktop panel branding:', error);
+      });
+    }
+  });
   contents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame && isPanelUrl(event.url)) return;
     event.preventDefault();

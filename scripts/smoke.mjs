@@ -102,6 +102,15 @@ async function checkSignedPanels(scratch, profile) {
   const metadata = JSON.parse(await readFile('package.json', 'utf8'));
   await writeFile(join(wrapper, 'package.json'), JSON.stringify({ ...metadata, main: 'smoke-entry.mjs' }));
   await writeFile(join(wrapper, 'smoke-entry.mjs'), `
+import { app } from 'electron';
+app.on('browser-window-created', (_event, window) => {
+  window.webContents.on('did-finish-load', () => {
+    if (window.webContents.getURL() === 'openosc://panel/' && window.getTitle() !== 'OpenOSC Panel Desktop') {
+      console.error('Unexpected native window title:', window.getTitle());
+      app.exit(1);
+    }
+  });
+});
 globalThis.fetch = async () => { throw new Error('The update feed is offline in the smoke test.'); };
 await import('./dist/main.js');
 `);
@@ -120,6 +129,17 @@ await import('./dist/main.js');
   await store.stage(await store.readState(), firstManifest, first);
   await inspectPanel(electron, [wrapper], profile, async (evaluate) => {
     await until(async () => (await store.readState()).current === firstManifest.release.sha256, 'First panel was not activated.');
+    await until(() => evaluate(`Array.from(document.querySelectorAll('header span, div.text-lg.font-semibold'))
+      .some((label) => label.textContent.trim() === 'OpenOSC Panel Desktop')`), 'Panel heading was not branded.');
+    await evaluate(`(() => {
+      const fixture = document.createElement('header');
+      fixture.id = 'desktop-branding-test';
+      fixture.innerHTML = '<span>OpenOSC Panel</span>';
+      document.body.append(fixture);
+    })()`);
+    await until(() => evaluate("document.querySelector('#desktop-branding-test span').textContent === 'OpenOSC Panel Desktop'"),
+      'A newly rendered panel heading was not branded.');
+    await evaluate("document.getElementById('desktop-branding-test').remove()");
     await evaluate(indexedDb(true));
   });
   await store.stage(await store.readState(), nextManifest, next);

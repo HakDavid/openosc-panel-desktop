@@ -21,6 +21,8 @@ One-time setup in `HakDavid/openosc-panel-desktop`:
 
 Once configured, publishing a panel version does not require a new desktop package or a manual release.
 
+The desktop wrapper applies its window title and panel heading at runtime, including for previously downloaded bundles. No new panel publication is needed for those branding changes.
+
 ## Build and release the wrapper
 
 Run `npm run package` on each target OS to write installers to `release/`. The [desktop workflow](.github/workflows/desktop.yml) runs tests and uploads unsigned build artifacts for inspection. It does not publish an end-user release. An installer built without the configured panel public key cannot download the panel.

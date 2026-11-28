@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import type { Panel } from './bundle.ts';
 import { translate, type Language } from './i18n.ts';
+import { DESKTOP_TITLE } from './panel-branding.ts';
 
 export const SCHEME = 'openosc';
 export const PANEL_ORIGIN = `${SCHEME}://panel`;
@@ -42,8 +43,8 @@ export function servePanel(request: Request, panel: Panel | null): Response {
 
 export function statusPage(language: Language): Response {
   return new Response(`<!doctype html><html lang="${language}"><meta charset="utf-8">
-<title>OpenOSC Panel Desktop</title>
+<title>${DESKTOP_TITLE}</title>
 <style>body{background:#0d1117;color:#e6edf3;font:16px system-ui;margin:3rem}h1{font-size:1.75rem}</style>
-<h1>OpenOSC Panel Desktop</h1><p>${translate(language, 'loading')}</p></html>`,
+<h1>${DESKTOP_TITLE}</h1><p>${translate(language, 'loading')}</p></html>`,
   { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
 }
