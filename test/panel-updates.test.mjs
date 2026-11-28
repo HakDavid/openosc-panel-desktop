@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { activatePanel } from '../dist/activate-panel.js';
 import { bundleName, fetchBundle, fetchManifest, isNewer, signBundle, verifyManifest } from '../dist/panel-feed.js';
-import { PanelStore } from '../dist/panel-store.js';
+import { panelCacheRoot, PanelStore } from '../dist/panel-store.js';
 import { PanelUpdater } from '../dist/panel-updater.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
@@ -110,4 +110,31 @@ test('first launch downloads a signed panel, but later launches boot offline and
   const offline = new PanelUpdater(root, publicKey, async () => assert.fail('cached startup must not access the network'));
   assert.equal(await offline.boot(mount, signal), false);
   assert.deepEqual(versions, ['0.18.1', '0.19.0']);
+});
+
+test('portable storage uses the executable directory and preserves offline startup from the legacy profile', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'openosc-panel-portable-test-'));
+  t.after(() => rm(root, { recursive: true }));
+  const userData = join(root, 'profile');
+  const executableDir = join(root, 'portable app');
+  const portablePath = panelCacheRoot(userData, executableDir);
+  assert.equal(portablePath, join(executableDir, 'OpenOsc_PanelRepositories'));
+  assert.throws(() => panelCacheRoot(userData, 'relative'), /not an absolute path/);
+  const legacy = new PanelStore(panelCacheRoot(userData), publicKey);
+  const portable = new PanelStore(portablePath, publicKey);
+  const first = make('0.18.1'), next = make('0.19.0');
+  const state = { current: id(first), previous: null, pending: id(next) };
+  await legacy.stage(await legacy.readState(), first.manifest, first.bytes);
+  await legacy.stage({ ...state, pending: null }, next.manifest, next.bytes);
+
+  await portable.importLegacy(legacy);
+  const offline = new PanelUpdater(portablePath, publicKey, async () => assert.fail('migrated startup must not access the network'));
+  const opened = [];
+  await offline.boot(async (panel) => opened.push(panel.version), new AbortController().signal);
+  assert.deepEqual(opened, ['0.19.0']);
+  assert.deepEqual(await legacy.readState(), state);
+  assert.deepEqual(await readFile(join(portablePath, 'bundles', bundleName(id(next)))), next.bytes);
+  assert.deepEqual(await portable.readState(), { current: id(next), previous: id(first), pending: null });
+  await portable.importLegacy(legacy);
+  assert.deepEqual(await portable.readState(), { current: id(next), previous: id(first), pending: null });
 });

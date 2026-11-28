@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
 import { decodePanel, type Panel } from './bundle.ts';
 import { DESKTOP_URL, isPanelUrl, PANEL_URL, SCHEME, servePanel, statusPage } from './panel-origin.ts';
-import { isMissing } from './panel-store.ts';
+import { isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
 import { PanelUpdater } from './panel-updater.ts';
 import { configureSerial } from './serial.ts';
 
@@ -13,6 +13,7 @@ const dev = !app.isPackaged && process.argv.includes('--dev-panel');
 const embeddedPanel = join(app.getAppPath(), 'local-panel', 'panel.json.gz');
 const local = app.isPackaged && existsSync(embeddedPanel);
 const localPanelPath = local ? embeddedPanel : dev ? join(app.getAppPath(), '.panel-dev', 'panel.json.gz') : null;
+const portableDirectory = app.isPackaged && process.platform === 'win32' ? process.env.PORTABLE_EXECUTABLE_DIR : undefined;
 const PARTITION = 'persist:openosc-panel';
 const UPDATE_INTERVAL = 4 * 60 * 60 * 1000;
 let window: BrowserWindow | null = null;
@@ -36,7 +37,12 @@ async function createUpdater() {
     if (isMissing(error)) throw new Error('This build has no panel signing key. Install a release with a configured update feed, or use the local development build.');
     throw error;
   });
-  return new PanelUpdater(join(app.getPath('userData'), 'panel-cache'), key);
+  const userData = app.getPath('userData');
+  const root = panelCacheRoot(userData, portableDirectory);
+  if (portableDirectory !== undefined) {
+    await new PanelStore(root, key).importLegacy(new PanelStore(panelCacheRoot(userData), key));
+  }
+  return new PanelUpdater(root, key);
 }
 
 async function tell(current: BrowserWindow, message: string, detail?: string) {
@@ -158,7 +164,7 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
       await current.loadURL(DESKTOP_URL);
       const { response } = await dialog.showMessageBox(current, {
         type: 'error', title: 'OpenOSC Panel Desktop', message: 'The local panel is unavailable.',
-        detail: `${errorText(error)}\n\n${local ? 'Rebuild the local Windows package.' : dev ? 'Build the local development panel first.' : 'The first launch needs an internet connection and a published panel release.'}`,
+        detail: `${errorText(error)}\n\n${local ? 'Rebuild the local Windows package.' : dev ? 'Build the local development panel first.' : 'The first launch needs an internet connection and a published panel release.'}${!local && portableDirectory !== undefined ? ' The folder next to the portable executable must be writable.' : ''}`,
         buttons: ['Quit', 'Try Again'], defaultId: 1, cancelId: 0, noLink: true,
       });
       if (response !== 1) {

@@ -14,7 +14,9 @@ Install a signed desktop release for your OS when one is available. The first la
 | macOS | `.dmg` and `.zip` | Extract the `.app` from the ZIP. A distributed app should be signed and notarized. |
 | Linux | `.deb` and AppImage | Mark the AppImage executable and run it. Your distribution may require FUSE and a supported Chromium sandbox setup. Do not disable the sandbox. |
 
-These are packaging targets, not a claim that every OS or architecture has been tested. CI builds for the architecture of each host runner. No-install distributions still use a profile on the current computer; copying the executable does **not** copy settings, recordings, or cached panel versions.
+These are packaging targets, not a claim that every OS or architecture has been tested. CI builds for the architecture of each host runner. No-install distributions still keep their Chromium profile on the current computer; copying the executable does **not** copy settings or recordings.
+
+On Windows, the portable build stores downloaded panel versions in `OpenOsc_PanelRepositories`, beside the `.exe`. Keep that folder with the executable when moving it for offline use. The executable's directory must be writable to download or update the panel. When the portable cache is not present yet, valid versions from the older profile cache are copied, not moved. Installed builds and the other no-install builds still keep their panel cache in the user profile.
 
 ### Connect a device
 

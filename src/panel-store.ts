@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { MAX_BUNDLE_BYTES } from './bundle.ts';
 import { bundleName, isDigest, MAX_MANIFEST_BYTES, verifyBundle, verifyManifest, type SignedRelease } from './panel-feed.ts';
 
@@ -8,6 +8,12 @@ export type PanelState = { current: string | null; previous: string | null; pend
 export const emptyState = (): PanelState => ({ current: null, previous: null, pending: null });
 export const isMissing = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT';
+
+export function panelCacheRoot(userData: string, portableDirectory?: string) {
+  if (portableDirectory === undefined) return join(userData, 'panel-cache');
+  if (!isAbsolute(portableDirectory)) throw new Error('The portable executable directory is not an absolute path.');
+  return join(portableDirectory, 'OpenOsc_PanelRepositories');
+}
 
 async function atomicWrite(path: string, content: string | Buffer) {
   const temporary = `${path}.${randomUUID()}.tmp`;
@@ -60,22 +66,66 @@ export class PanelStore {
   }
 
   async stage(state: PanelState, manifest: SignedRelease, bytes: Buffer) {
-    const data = Buffer.from(JSON.stringify(manifest));
-    const { release } = verifyManifest(data, this.publicKey);
+    const checked = verifyManifest(Buffer.from(JSON.stringify(manifest)), this.publicKey);
+    const { release } = checked;
     verifyBundle(bytes, release);
-    await mkdir(this.bundles, { recursive: true });
-    await atomicWrite(join(this.bundles, bundleName(release.sha256)), bytes);
-    await atomicWrite(join(this.bundles, `${release.sha256}.json`), data);
+    await this.saveBundle(checked, bytes);
     const staged = { ...state, pending: release.sha256 };
     await this.writeState(staged);
     return staged;
   }
 
   async load(id: string) {
+    return (await this.readBundle(id)).panel;
+  }
+
+  async importLegacy(source: PanelStore) {
+    try {
+      await stat(join(this.root, 'state.json'));
+      return;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+
+    const legacy = await source.readState().catch((error: unknown) => {
+      console.warn('Could not read the previous panel cache:', error);
+      return null;
+    });
+    if (!legacy) return;
+
+    const imported = emptyState();
+    const copied = new Set<string>();
+    for (const slot of ['current', 'previous', 'pending'] as const) {
+      const id = legacy[slot];
+      if (!id) continue;
+      if (!copied.has(id)) {
+        const bundle = await source.readBundle(id).catch((error: unknown) => {
+          console.warn('Could not import a previously cached panel version:', error);
+          return null;
+        });
+        if (!bundle) continue;
+        await this.saveBundle(bundle.manifest, bundle.bytes);
+        copied.add(id);
+      }
+      imported[slot] = id;
+    }
+    if (copied.size) await this.writeState(imported);
+  }
+
+  private async readBundle(id: string) {
     if (!isDigest(id)) throw new Error('Invalid local panel identifier.');
-    const { release } = verifyManifest(await readBounded(join(this.bundles, `${id}.json`), MAX_MANIFEST_BYTES), this.publicKey);
+    const manifest = verifyManifest(await readBounded(join(this.bundles, `${id}.json`), MAX_MANIFEST_BYTES), this.publicKey);
+    const { release } = manifest;
     if (release.sha256 !== id) throw new Error('Saved panel does not match its identifier.');
-    return verifyBundle(await readBounded(join(this.bundles, bundleName(id)), MAX_BUNDLE_BYTES), release);
+    const bytes = await readBounded(join(this.bundles, bundleName(id)), MAX_BUNDLE_BYTES);
+    return { manifest, bytes, panel: verifyBundle(bytes, release) };
+  }
+
+  private async saveBundle(manifest: SignedRelease, bytes: Buffer) {
+    const { sha256 } = manifest.release;
+    await mkdir(this.bundles, { recursive: true });
+    await atomicWrite(join(this.bundles, bundleName(sha256)), bytes);
+    await atomicWrite(join(this.bundles, `${sha256}.json`), JSON.stringify(manifest));
   }
 
   async prune(state: PanelState) {
