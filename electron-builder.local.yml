@@ -1,0 +1,14 @@
+extends: ./electron-builder.yml
+appId: io.github.hakdavid.openoscpaneldesktop.local
+productName: OpenOSC Panel Desktop Local
+extraMetadata:
+  name: openosc-panel-desktop-local
+directories:
+  output: release/local
+files:
+  - dist/**
+  - package.json
+  - from: .panel-dev
+    to: local-panel
+    filter:
+      - panel.json.gz

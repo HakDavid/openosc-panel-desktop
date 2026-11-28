@@ -44,7 +44,7 @@ npm test
 npm run test:smoke
 ```
 
-Omit the tag to build the latest stable upstream release. The local development bundle is unsigned and is only accepted by `start:dev` in an unpackaged app. The smoke test uses temporary signing keys and an isolated profile, boots two signed versions with external DNS and update requests blocked, checks Web Serial availability, and verifies that IndexedDB data survives the version change. On headless Linux, run it under `xvfb-run -a`. The local panel build type-checks upstream; pass `--check` to run the full upstream checks too, as the publishing workflow does.
+Omit the tag to build the latest stable upstream release. The unpackaged app only loads the unsigned development bundle directly when started with `start:dev`. The smoke test uses temporary signing keys and an isolated profile, boots two signed versions with external DNS and update requests blocked, checks Web Serial availability, and verifies that IndexedDB data survives the version change. On headless Linux, run it under `xvfb-run -a`. The local panel build type-checks upstream; pass `--check` to run the full upstream checks too, as the publishing workflow does.
 
 ## Publish panel updates
 
@@ -68,5 +68,7 @@ Once configured, publishing a panel version does not require a new desktop packa
 ## Build and release the wrapper
 
 Run `npm run package` on each target OS to write installers to `release/`. The [desktop workflow](.github/workflows/desktop.yml) runs tests and uploads unsigned build artifacts for inspection. It does not publish an end-user release. An installer built without the configured panel public key cannot download the panel.
+
+For local Windows testing without the update feed, run `npm run panel:build` and then `npm run package:win-local`. The unsigned installer and portable executable in `release/local/` include that panel version and work offline on the first launch. This separate local build uses its own profile and does not check for panel updates; rebuild it to try a newer panel. Do not use it as the public release.
 
 For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.1.0`), not to `panel-feed`.

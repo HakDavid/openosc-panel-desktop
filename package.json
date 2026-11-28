@@ -17,7 +17,9 @@
     "panel:build": "node scripts/build-panel.ts",
     "start": "npm run build && electron .",
     "start:dev": "npm run build && electron . --dev-panel",
-    "package": "npm run build && electron-builder --publish never"
+    "package": "npm run build && electron-builder --publish never",
+    "prepackage:win-local": "node -e \"if (!require('node:fs').existsSync('.panel-dev/panel.json.gz')) throw new Error('Run npm run panel:build before packaging a local build.')\"",
+    "package:win-local": "npm run build && electron-builder --win --config electron-builder.local.yml --publish never"
   },
   "devDependencies": {
     "@types/node": "^24.9.0",

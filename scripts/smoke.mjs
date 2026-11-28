@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import electron from 'electron';
@@ -21,8 +21,8 @@ async function until(read, message) {
   throw new Error(message);
 }
 
-async function inspectPanel(wrapper, profile, inspect) {
-  const child = spawn(electron, [wrapper, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+async function inspectPanel(executable, args, profile, inspect) {
+  const child = spawn(executable, [...args, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--host-resolver-rules=MAP * ~NOTFOUND'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const exited = once(child, 'close');
   let logs = '';
@@ -63,7 +63,7 @@ async function inspectPanel(wrapper, profile, inspect) {
         secure: isSecureContext, origin: location.origin, require: typeof require, process: typeof process,
         serial: Array.isArray(await navigator.serial.getPorts())
       }))()`), { secure: true, origin: 'openosc://panel', require: 'undefined', process: 'undefined', serial: true });
-      await inspect(evaluate);
+      await inspect?.(evaluate);
     } finally {
       ws.close();
     }
@@ -95,10 +95,8 @@ const indexedDb = (write) => `(async () => {
   }
 })()`;
 
-const scratch = await mkdtemp(join(tmpdir(), 'openosc-desktop-smoke-'));
-try {
+async function checkSignedPanels(scratch, profile) {
   const wrapper = join(scratch, 'wrapper');
-  const profile = join(scratch, 'profile');
   await mkdir(wrapper);
   await cp('dist', join(wrapper, 'dist'), { recursive: true });
   const metadata = JSON.parse(await readFile('package.json', 'utf8'));
@@ -120,17 +118,32 @@ await import('./dist/main.js');
   const next = gzipSync(JSON.stringify({ ...panel, version: `${major}.${minor}.${patch + 1}` }));
   const nextManifest = signBundle(next, privateKey);
   await store.stage(await store.readState(), firstManifest, first);
-  await inspectPanel(wrapper, profile, async (evaluate) => {
+  await inspectPanel(electron, [wrapper], profile, async (evaluate) => {
     await until(async () => (await store.readState()).current === firstManifest.release.sha256, 'First panel was not activated.');
     await evaluate(indexedDb(true));
   });
   await store.stage(await store.readState(), nextManifest, next);
-  await inspectPanel(wrapper, profile, async (evaluate) => {
+  await inspectPanel(electron, [wrapper], profile, async (evaluate) => {
     await until(async () => (await store.readState()).current === nextManifest.release.sha256, 'Next panel was not activated.');
     assert.equal((await store.readState()).previous, firstManifest.release.sha256);
     assert.equal(await evaluate(indexedDb(false)), 'saved');
   });
   console.log('Electron booted signed panels with network access blocked, exposed Web Serial, and preserved IndexedDB across a version swap.');
+}
+
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--packaged' || !args[1])) {
+  throw new Error('Usage: smoke.mjs [--packaged <unpacked application executable>]');
+}
+const scratch = await mkdtemp(join(tmpdir(), 'openosc-desktop-smoke-'));
+try {
+  const profile = join(scratch, 'profile');
+  if (args.length) {
+    await inspectPanel(resolve(args[1]), [], profile);
+    console.log('The packaged application rendered the panel on a clean profile with external DNS disabled and exposed Web Serial.');
+  } else {
+    await checkSignedPanels(scratch, profile);
+  }
 } finally {
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

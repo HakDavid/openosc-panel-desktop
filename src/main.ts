@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,6 +10,9 @@ import { PanelUpdater } from './panel-updater.ts';
 import { configureSerial } from './serial.ts';
 
 const dev = !app.isPackaged && process.argv.includes('--dev-panel');
+const embeddedPanel = join(app.getAppPath(), 'local-panel', 'panel.json.gz');
+const local = app.isPackaged && existsSync(embeddedPanel);
+const localPanelPath = local ? embeddedPanel : dev ? join(app.getAppPath(), '.panel-dev', 'panel.json.gz') : null;
 const PARTITION = 'persist:openosc-panel';
 const UPDATE_INTERVAL = 4 * 60 * 60 * 1000;
 let window: BrowserWindow | null = null;
@@ -97,7 +101,7 @@ function setMenu() {
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     { role: 'fileMenu' }, { role: 'editMenu' },
     { label: 'Panel', submenu: [
-      { label: panel ? `OpenOSC Panel ${panel.version}${dev ? ' (Development)' : ''}` : 'No panel loaded', enabled: false },
+      { label: panel ? `OpenOSC Panel ${panel.version}${local ? ' (Local Build)' : dev ? ' (Development)' : ''}` : 'No panel loaded', enabled: false },
       { label: 'Check for Panel Updates', enabled: booted && !!updater, click: () => checkUpdates(true) },
       { label: 'Use Previous Panel Version', enabled: booted && updater?.canRollback === true, click: rollback },
     ] },
@@ -141,8 +145,8 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
   while (!signal.aborted) {
     let restored = false;
     try {
-      if (dev) {
-        await mount(decodePanel(await readFile(join(app.getAppPath(), '.panel-dev', 'panel.json.gz'))));
+      if (localPanelPath) {
+        await mount(decodePanel(await readFile(localPanelPath)));
       } else {
         updater ??= await createUpdater();
         restored = await updater.boot(mount, signal);
@@ -154,7 +158,7 @@ async function startPanel(current: BrowserWindow, signal: AbortSignal) {
       await current.loadURL(DESKTOP_URL);
       const { response } = await dialog.showMessageBox(current, {
         type: 'error', title: 'OpenOSC Panel Desktop', message: 'The local panel is unavailable.',
-        detail: `${errorText(error)}\n\n${dev ? 'Build the local development panel first.' : 'The first launch needs an internet connection and a published panel release.'}`,
+        detail: `${errorText(error)}\n\n${local ? 'Rebuild the local Windows package.' : dev ? 'Build the local development panel first.' : 'The first launch needs an internet connection and a published panel release.'}`,
         buttons: ['Quit', 'Try Again'], defaultId: 1, cancelId: 0, noLink: true,
       });
       if (response !== 1) {
