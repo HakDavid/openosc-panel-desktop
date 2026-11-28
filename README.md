@@ -8,6 +8,13 @@ An Electron app for the [OpenOSC Panel](https://github.com/Fyfar/openosc-panel).
 
 Install a signed desktop release for your OS when one is available. The first launch needs an internet connection and a published panel feed. If the download or verification fails, the app explains the failure and offers a retry. Later launches work offline; internet access is only needed to check for or download panel updates.
 
+**Windows x64 test builds (unsigned):**
+
+- [Download the installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46147625081/artifacts/15264487293) — extract the ZIP and run `-setup.exe`.
+- [Download the portable version (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46147625081/artifacts/15264532058) — extract the ZIP and run `-portable.exe` without installing.
+
+Sign in to GitHub to download these ZIPs. If a link has expired or you want a newer build, open the [desktop workflow](https://github.com/HakDavid/openosc-panel-desktop/actions/workflows/desktop.yml), select a successful run on `main`, and look under **Artifacts**.
+
 | Platform | Build outputs | No-install option |
 |---|---|---|
 | Windows | NSIS installer and portable `.exe` | The portable executable does not run an installer. |
