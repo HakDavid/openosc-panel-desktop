@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
 import { decodePanel, type Panel } from './bundle.ts';
-import { isLanguage, languageNames, translate, type Language, type Translate } from './i18n.ts';
+import { isLanguage, languageForLocale, languageNames, translate, type Language, type Translate } from './i18n.ts';
 import { DESKTOP_URL, isPanelUrl, PANEL_URL, SCHEME, servePanel, statusPage } from './panel-origin.ts';
 import { isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
 import { PanelUpdater } from './panel-updater.ts';
@@ -26,7 +26,9 @@ let updateBusy = false;
 let settingsBusy = false;
 let storagePending = false;
 let settings = defaultSettings();
-const t: Translate = (key, values) => translate(settings.language, key, values);
+let systemLanguage: Language = 'en';
+const activeLanguage = () => settings.language ?? systemLanguage;
+const t: Translate = (key, values) => translate(activeLanguage(), key, values);
 const preferencesPath = () => settingsPath(app.getPath('userData'), portableDirectory);
 const cacheRoot = (preferences = settings) => configuredCacheRoot(app.getPath('userData'), preferences, portableDirectory);
 
@@ -79,7 +81,7 @@ async function commitSettings(next: Settings) {
   }
 }
 
-async function changeLanguage(language: Language) {
+async function changeLanguage(language: Settings['language']) {
   if (settingsBusy || language === settings.language) return;
   settingsBusy = true;
   try {
@@ -197,10 +199,13 @@ function setMenu() {
       { label: t('usePrevious'), enabled: ready && updater?.canRollback === true, click: rollback },
     ] },
     { label: t('settings'), submenu: [
-      { label: t('language'), submenu: Object.entries(languageNames).map(([language, label]) => ({
-        label, type: 'radio' as const, checked: language === settings.language,
-        click: () => { if (isLanguage(language)) void changeLanguage(language); },
-      })) },
+      { label: t('language'), submenu: [
+        { label: t('systemLanguage'), type: 'radio', checked: settings.language === null, click: () => void changeLanguage(null) },
+        ...Object.entries(languageNames).map(([language, label]) => ({
+          label, type: 'radio' as const, checked: language === settings.language,
+          click: () => { if (isLanguage(language)) void changeLanguage(language); },
+        })),
+      ] },
       { label: t('storageFolder'), enabled: booted && !localPanelPath, submenu: [
         { label: t('selectedStorage'), click: () => {
           if (window) void tell(window, t('storageHere'), cacheRoot()).catch((error: unknown) => report(t('storageFailed'), error));
@@ -339,13 +344,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.whenReady().then(async () => {
+    systemLanguage = languageForLocale(app.getPreferredSystemLanguages()[0]);
     settings = await readSettings(preferencesPath()).catch((error: unknown) => {
       report(t('settingsReadFailed'), error);
       return defaultSettings();
     });
     const panelSession = session.fromPartition(PARTITION);
     panelSession.protocol.handle(SCHEME, (request) =>
-      request.method === 'GET' && request.url === DESKTOP_URL ? statusPage(settings.language) : servePanel(request, panel));
+      request.method === 'GET' && request.url === DESKTOP_URL ? statusPage(activeLanguage()) : servePanel(request, panel));
     configureSerial(panelSession, () => window?.webContents, t);
     setMenu();
     setInterval(() => checkUpdates(false), UPDATE_INTERVAL).unref();

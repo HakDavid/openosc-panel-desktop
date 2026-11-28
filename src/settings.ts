@@ -4,8 +4,8 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { isLanguage, type Language } from './i18n.ts';
 import { atomicWrite, customPanelCacheRoot, isMissing, panelCacheRoot, PanelStore } from './panel-store.ts';
 
-export type Settings = { language: Language; storageParent: string | null };
-export const defaultSettings = (): Settings => ({ language: 'en', storageParent: null });
+export type Settings = { language: Language | null; storageParent: string | null };
+export const defaultSettings = (): Settings => ({ language: null, storageParent: null });
 
 export function settingsPath(userData: string, portableDirectory?: string) {
   if (portableDirectory === undefined) return join(userData, 'settings.json');
@@ -21,7 +21,7 @@ export async function readSettings(path: string): Promise<Settings> {
   if (data === null) return defaultSettings();
   const settings: unknown = JSON.parse(data);
   if (!settings || typeof settings !== 'object' ||
-      !('language' in settings) || !isLanguage(settings.language) ||
+      !('language' in settings) || !(settings.language === null || isLanguage(settings.language)) ||
       !('storageParent' in settings) ||
       !(settings.storageParent === null || (typeof settings.storageParent === 'string' && isAbsolute(settings.storageParent)))) {
     throw new Error('Invalid desktop settings.');

@@ -5,8 +5,14 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === 'string' && Object.hasOwn(languageNames, value);
 }
 
+export function languageForLocale(locale: string | undefined): Language {
+  const language = locale?.split('-')[0]?.toLowerCase();
+  return isLanguage(language) ? language : 'en';
+}
+
 const en = {
   file: 'File', edit: 'Edit', panel: 'Panel', settings: 'Settings', language: 'Language',
+  systemLanguage: 'System Default',
   about: 'About OpenOSC Panel Desktop', services: 'Services', hide: 'Hide OpenOSC Panel Desktop',
   hideOthers: 'Hide Others', unhide: 'Show All', close: 'Close', quit: 'Quit',
   undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste',
@@ -57,6 +63,7 @@ type Message = keyof typeof en;
 type Catalog = Record<Message, string>;
 const cs: Catalog = {
   file: 'Soubor', edit: 'Úpravy', panel: 'Panel', settings: 'Nastavení', language: 'Jazyk',
+  systemLanguage: 'Podle systému',
   about: 'O aplikaci OpenOSC Panel Desktop', services: 'Služby', hide: 'Skrýt OpenOSC Panel Desktop',
   hideOthers: 'Skrýt ostatní', unhide: 'Zobrazit vše', close: 'Zavřít', quit: 'Ukončit',
   undo: 'Zpět', redo: 'Znovu', cut: 'Vyjmout', copy: 'Kopírovat', paste: 'Vložit',
@@ -105,6 +112,7 @@ const cs: Catalog = {
 
 const de: Catalog = {
   file: 'Datei', edit: 'Bearbeiten', panel: 'Panel', settings: 'Einstellungen', language: 'Sprache',
+  systemLanguage: 'Systemsprache',
   about: 'Über OpenOSC Panel Desktop', services: 'Dienste', hide: 'OpenOSC Panel Desktop ausblenden',
   hideOthers: 'Andere ausblenden', unhide: 'Alle einblenden', close: 'Schließen', quit: 'Beenden',
   undo: 'Rückgängig', redo: 'Wiederholen', cut: 'Ausschneiden', copy: 'Kopieren', paste: 'Einfügen',

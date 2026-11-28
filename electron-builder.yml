@@ -14,6 +14,7 @@ nsis:
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
 portable:
   artifactName: ${productName}-${version}-${arch}-portable.${ext}
+  splashImage: build/portable-splash.bmp
 mac:
   target:
     - dmg

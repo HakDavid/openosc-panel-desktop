@@ -25,7 +25,7 @@ Sign in to GitHub to download these ZIPs. If a link has expired or you want a ne
 
 These are packaging targets, not a claim that every OS or architecture has been tested. CI builds for the architecture of each host runner. No-install distributions still keep their Chromium profile on the current computer; copying the executable does **not** copy settings or recordings.
 
-On Windows, the portable build stores downloaded panel versions in `OpenOsc_PanelRepositories`, beside the `.exe`. Keep that folder with the executable when moving it for offline use. The executable's directory must be writable to download or update the panel. When the portable cache is not present yet, valid versions from the older profile cache are copied, not moved. Installed builds and the other no-install builds still keep their panel cache in the user profile.
+On Windows, the portable build shows a splash screen while unpacking the app. It stores downloaded panel versions in `OpenOsc_PanelRepositories`, beside the `.exe`. Keep that folder with the executable when moving it for offline use. The executable's directory must be writable to download or update the panel. When the portable cache is not present yet, valid versions from the older profile cache are copied, not moved. Installed builds and the other no-install builds still keep their panel cache in the user profile.
 
 ### Connect a device
 
@@ -45,7 +45,7 @@ No physical device was available for development. USB communication, reconnects 
 
 ### Desktop settings
 
-- **Settings → Language** switches the desktop menus, startup screen and dialogs between English (the default), Czech and German. The upstream OpenOSC web panel remains in English.
+- **Settings → Language → System Default** follows the primary system language: Czech or German when supported, otherwise English. You can also select English, Czech or German manually for the desktop menus, loading screen and dialogs. The upstream OpenOSC web panel remains in English.
 - **Settings → Panel Storage Folder → Choose Storage Folder…** lets you select a parent folder. The app creates `OpenOsc_PanelRepositories` inside it. If that location has no panel cache, verified versions are copied from the old cache. If it already has a cache, the app uses that cache without replacing it. The original folder is not deleted. Use **Use Default Storage Folder** to restore the normal location. Quit and reopen the app to apply a folder change.
 - Folder selection is available in installed and portable downloads, not in local development builds that bundle the panel. Language and folder preferences are kept in the user profile. Each Windows portable location has its own preferences, so moving its executable and default cache does not necessarily transfer a custom folder selection. Changing the cache location does not move recordings.
 
