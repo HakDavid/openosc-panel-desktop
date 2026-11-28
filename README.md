@@ -8,12 +8,12 @@ An Electron app for the [OpenOSC Panel](https://github.com/Fyfar/openosc-panel).
 
 Install a signed desktop release for your OS when one is available. The first launch needs an internet connection and a published panel feed. If the download or verification fails, the app explains the failure and offers a retry. Later launches work offline; internet access is only needed to check for or download panel updates.
 
-**Version 0.2.0 test downloads (unsigned):**
+**Version 0.3.0 test downloads (unsigned):**
 
-- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150379667/artifacts/15265771880) — extract the ZIP and run `-setup.exe`.
-- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150379667/artifacts/15265207170) — extract the ZIP and run `-portable.exe` without installing.
-- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150379667/artifacts/15264934930) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
-- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150379667/artifacts/15266080590) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
+- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265688077) — extract the ZIP and run `-setup.exe`.
+- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265822732) — extract the ZIP and run `-portable.exe` without installing.
+- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15265812580) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
+- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46150949856/artifacts/15266165739) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
 
 Sign in to GitHub to download these ZIPs. If a link has expired or you want a newer build, open the [desktop workflow](https://github.com/HakDavid/openosc-panel-desktop/actions/workflows/desktop.yml), select a successful run on `main`, and look under **Artifacts**.
 
