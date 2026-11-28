@@ -1,6 +1,6 @@
 {
   "name": "openosc-panel-desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Offline desktop wrapper for OpenOSC Panel",
   "homepage": "https://github.com/HakDavid/openosc-panel-desktop",
