@@ -1,0 +1,27 @@
+appId: io.github.hakdavid.openoscpaneldesktop
+productName: OpenOSC Panel Desktop
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+  - panel-public-key.pem
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+portable:
+  artifactName: ${productName}-${version}-${arch}-portable.${ext}
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.utilities
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  maintainer: HakDavid <HakDavid@users.noreply.github.com>

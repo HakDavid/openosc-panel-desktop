@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Offline desktop wrapper for OpenOSC Panel",
+  "homepage": "https://github.com/HakDavid/openosc-panel-desktop",
   "author": "OpenOSC Panel Desktop contributors",
   "type": "module",
   "main": "dist/main.js",
@@ -10,16 +11,18 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc -p tsconfig.scripts.json",
     "test": "npm run build && node --test",
     "test:smoke": "npm run build && node scripts/smoke.mjs",
     "panel:build": "node scripts/build-panel.ts",
     "start": "npm run build && electron .",
-    "start:dev": "npm run build && electron . --dev-panel"
+    "start:dev": "npm run build && electron . --dev-panel",
+    "package": "npm run build && electron-builder --publish never"
   },
   "devDependencies": {
     "@types/node": "^24.9.0",
     "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "typescript": "^6.0.0"
   }
 }
