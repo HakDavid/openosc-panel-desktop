@@ -1,13 +1,14 @@
 import { activatePanel } from './activate-panel.ts';
 import type { Panel } from './bundle.ts';
 import { fetchBundle, fetchManifest, isNewer } from './panel-feed.ts';
-import { emptyState, PanelStore } from './panel-store.ts';
+import { emptyState, PanelStore, type PanelVersion } from './panel-store.ts';
 
 export class PanelUpdater {
   private readonly store: PanelStore;
   private readonly key: string;
   private readonly transport: typeof fetch;
   private state = emptyState();
+  private cached: PanelVersion[] = [];
   private offeredVersion: string | null = null;
 
   constructor(root: string, publicKey: string, transport = fetch) {
@@ -16,70 +17,74 @@ export class PanelUpdater {
     this.transport = transport;
   }
 
-  get canRollback() {
-    return this.state.previous !== null && this.state.pending === null;
+  get versions() {
+    const failed = new Set(this.state.failed);
+    return this.cached.filter(({ id }) => !failed.has(id));
+  }
+
+  get selected() {
+    return this.state.selected;
+  }
+
+  get previousVersion() {
+    if (this.state.pending === null) return this.versions.find(({ id }) => id === this.state.previous);
   }
 
   async boot(mount: (panel: Panel) => Promise<void>, signal: AbortSignal) {
     this.state = await this.store.readState();
+    this.cached = await this.store.listVersions();
+    const versions = this.versions.map(({ id }) => id);
+    const { selected, current, previous, pending } = this.state;
+    const candidates = selected ? [selected, current, previous, ...versions] : [...versions, pending, current, previous];
     let restored = false;
-    const report = (error: unknown) => {
+    const failed = new Set(this.state.failed);
+    const report = (error: unknown, id: string) => {
       signal.throwIfAborted();
+      failed.add(id);
       restored = true;
       console.error('Could not open a saved panel version:', error);
     };
-    let activated = await activatePanel(this.store, this.state, mount, report);
+    let activated = await activatePanel(this.store, this.state, mount, report, candidates);
     if (!activated) {
       signal.throwIfAborted();
       const manifest = await fetchManifest(this.key, this.transport);
       signal.throwIfAborted();
       const bytes = await fetchBundle(manifest.release, this.transport);
       signal.throwIfAborted();
-      this.state = await this.store.stage(emptyState(), manifest, bytes);
-      activated = await activatePanel(this.store, this.state, mount, (error) => { throw error; });
+      this.state = await this.store.stage({ ...emptyState(), failed: [...failed] }, manifest, bytes);
+      this.cached = await this.store.listVersions();
+      activated = await activatePanel(this.store, this.state, mount, (error) => { throw error; }, [this.state.pending]);
       if (!activated) throw new Error('The downloaded panel did not start.');
       restored = false;
     }
     signal.throwIfAborted();
-    if (activated.current !== this.state.current || activated.pending !== this.state.pending || activated.previous !== this.state.previous) {
-      // Do not immediately offer a version that just failed to start (or that the user rolled back).
-      if (this.state.pending && this.state.current && this.state.pending !== this.state.current) {
-        this.offeredVersion = (await this.store.load(this.state.pending).catch((error: unknown) => {
-          console.warn('Could not read the previous activation attempt:', error);
-          return null;
-        }))?.version ?? null;
-        if (activated.current === this.state.previous && this.state.previous !== this.state.current) {
-          this.offeredVersion = (await this.store.load(this.state.current).catch((error: unknown) => {
-            console.warn('Could not read the outgoing panel version:', error);
-            return null;
-          }))?.version ?? this.offeredVersion;
-        }
-      }
+    if (JSON.stringify(activated) !== JSON.stringify(this.state)) {
       await this.store.writeState(activated);
       this.state = activated;
-      await this.store.prune(activated).catch((error: unknown) => console.warn('Could not clean up unused panel files:', error));
     }
     return restored;
   }
 
-  async check(version: string, manual: boolean, confirm: (version: string) => Promise<boolean>) {
+  async check(manual: boolean, confirm: (version: string) => Promise<boolean>) {
     if (this.state.pending) return 'pending';
     const manifest = await fetchManifest(this.key, this.transport);
     const candidate = manifest.release.version;
-    if (!isNewer(candidate, version)) return 'latest';
-    if (!manual && candidate === this.offeredVersion) return 'skipped';
+    const newest = this.versions[0];
+    if (newest && !isNewer(candidate, newest.version)) return 'latest';
+    if (!manual && (candidate === this.offeredVersion || this.state.failed.includes(manifest.release.sha256))) return 'skipped';
     this.offeredVersion = candidate;
     if (!(await confirm(candidate))) return 'declined';
     this.state = await this.store.stage(this.state, manifest, await fetchBundle(manifest.release, this.transport));
-    return 'staged';
+    this.cached = await this.store.listVersions();
+    return this.state.selected === null ? 'staged' : 'saved';
   }
 
-  async rollback(confirm: (version: string) => Promise<boolean>) {
-    const { previous, pending } = this.state;
-    if (!previous || pending) return false;
-    const panel = await this.store.load(previous);
-    if (!(await confirm(panel.version))) return false;
-    const staged = { ...this.state, pending: previous };
+  async select(id: string | null, confirm: (version: string | null) => Promise<boolean>) {
+    if (id === this.state.selected) return false;
+    const choice = id === null ? null : this.versions.find((entry) => entry.id === id);
+    if (id !== null && !choice) throw new Error('The saved panel version is unavailable.');
+    if (!(await confirm(choice?.version ?? null))) return false;
+    const staged = { ...this.state, selected: id };
     await this.store.writeState(staged);
     this.state = staged;
     return true;

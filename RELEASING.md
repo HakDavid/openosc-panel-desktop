@@ -27,7 +27,7 @@ Run `npm run package` on each target OS to write installers to `release/`. The [
 
 The run's **Artifacts** section lists ZIP downloads named `desktop-<version>-<os>-<arch>`, using the desktop version from `package.json`. On Windows, the installer and portable executable are uploaded separately, with `-setup` and `-portable` suffixes. Sign in to GitHub to download an artifact.
 
-For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.3.0`), not to `panel-feed`.
+For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.4.0`), not to `panel-feed`.
 
 ### Windows desktop update channel
 

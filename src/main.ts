@@ -130,15 +130,16 @@ async function changeStorage(current: BrowserWindow, reset = false) {
   }
 }
 
-async function panelAction(current: BrowserWindow, action: () => Promise<void>, shouldNotify: () => boolean) {
+async function panelAction(current: BrowserWindow, action: () => Promise<void>, shouldNotify: () => boolean,
+  failure: Parameters<Translate>[0] = 'updateFailed') {
   if (updateBusy || settingsBusy || storagePending || !booted || current.isDestroyed()) return;
   updateBusy = true;
   try {
     setMenu();
     await action();
   } catch (error) {
-    console.error('Panel update action failed:', error);
-    if (shouldNotify()) await tell(current, t('updateFailed'), errorText(error));
+    console.error(t(failure), error);
+    if (shouldNotify()) await tell(current, t(failure), errorText(error));
   } finally {
     updateBusy = false;
     setMenu();
@@ -152,14 +153,18 @@ async function checkUpdates(manual: boolean) {
   const feed = updater;
   let approved = false;
   await panelAction(current, async () => {
-    const result = await feed.check(version, manual, async (candidate) => {
-      approved = await ask(current, t('updateAvailable', { version: candidate }), t('updateAfterRestart'), t('download'));
+    const result = await feed.check(manual, async (candidate) => {
+      approved = await ask(current, t('updateAvailable', { version: candidate }),
+        t(feed.selected === null ? 'updateAfterRestart' : 'saveWhilePinned'), t('download'));
       return approved;
     });
-    if (result === 'staged' || (manual && result === 'pending')) {
+    if (result === 'saved' || (manual && result === 'pending' && feed.selected !== null)) {
+      await tell(current, t('cachedUpdateReady'));
+    } else if (result === 'staged' || (manual && result === 'pending')) {
       await tell(current, t('versionReady'), t('reopen'));
     } else if (manual && result === 'latest') {
-      await tell(current, t('noUpdate'), t('currentVersion', { version }));
+      const newest = feed.versions[0]?.version ?? version;
+      await tell(current, t('noUpdate'), t(newest !== version ? 'latestCached' : 'currentVersion', { version: newest }));
     }
   }, () => manual || approved).catch((error: unknown) => report(t('updateStatusFailed'), error));
 }
@@ -218,15 +223,16 @@ async function launchDesktopUpdate(pending: NonNullable<typeof desktopLaunch>) {
   }
 }
 
-function rollback() {
+function selectPanelVersion(id: string | null) {
   const current = window;
   const feed = updater;
   if (!current || !feed) return;
   void panelAction(current, async () => {
-    if (await feed.rollback((version) => ask(current, t('rollbackQuestion', { version }), t('rollbackDetail'), t('usePrevious')))) {
-      await tell(current, t('rollbackReady'), t('reopen'));
+    if (await feed.select(id, (version) => ask(current, version === null ? t('latestQuestion') : t('versionQuestion', { version }),
+      version === null ? t('latestDetail') : t('versionDetail'), t('usePanelVersion')))) {
+      await tell(current, t('versionReady'), t('reopen'));
     }
-  }, () => true).catch((error: unknown) => report(t('rollbackStatusFailed'), error));
+  }, () => true, 'versionStatusFailed').catch((error: unknown) => report(t('versionStatusFailed'), error));
 }
 
 const nativeLabels = new Map<string, Parameters<Translate>[0]>([
@@ -247,13 +253,21 @@ function localizeNativeMenu(menu: Menu) {
 
 function setMenu() {
   const ready = booted && !storagePending && !updateBusy && !settingsBusy;
+  const savedVersions = updater?.versions ?? [];
+  const previous = updater?.previousVersion;
   const menu = Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     { role: 'fileMenu', label: t('file') }, { role: 'editMenu', label: t('edit') },
     { label: t('panel'), submenu: [
       { label: panel ? `OpenOSC Panel ${panel.version}${local ? ` (${t('localBuild')})` : dev ? ` (${t('development')})` : ''}` : t('noPanel'), enabled: false },
       { label: t('checkUpdates'), enabled: ready && !!updater, click: () => checkUpdates(true) },
-      { label: t('usePrevious'), enabled: ready && updater?.canRollback === true, click: rollback },
+      { label: t('panelVersions'), enabled: ready && savedVersions.length > 0, submenu: [
+        { label: t('latestPanelVersion'), type: 'radio', checked: updater?.selected === null, click: () => selectPanelVersion(null) },
+        ...savedVersions.map(({ id, version }) => ({
+          label: version, type: 'radio' as const, checked: updater?.selected === id, click: () => selectPanelVersion(id),
+        })),
+      ] },
+      { label: t('usePrevious'), enabled: ready && previous !== undefined, click: () => { if (previous) selectPanelVersion(previous.id); } },
     ] },
     { label: t('settings'), submenu: [
       ...(desktopUpdates ? [{ label: t('checkDesktopUpdates'), enabled: ready, click: () => { void checkDesktopUpdates(true); } }] : []),

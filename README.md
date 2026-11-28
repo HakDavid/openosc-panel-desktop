@@ -38,8 +38,10 @@ No physical device was available for development. USB communication, reconnects 
 ### Updates and data
 
 - The app checks in the background after opening the panel. **Panel → Check for Panel Updates** checks on demand.
-- **Later** keeps the current version. **Download** verifies and stages the update; it does not reload the open panel. Quit and reopen the app when you are ready to switch. A version that fails verification or startup does not replace the last working version.
-- **Panel → Use Previous Panel Version** stages a rollback. A rollback does not delete saved recordings, but an older panel might not understand data written by a future version. Export important measurements before switching.
+- **Later** keeps the current version. **Download** verifies and saves the update; it does not reload the open panel.
+- **Panel → Saved Panel Versions** lists saved versions, newest first. **Latest (automatic)** is the default and uses the newest working version already downloaded. Select a specific version to keep using it even if newer versions are downloaded. The selection applies after quitting and reopening and works offline. A version that fails verification or startup does not replace the last working version.
+- The app keeps downloaded versions in the selected panel storage folder instead of pruning older versions. Versions deleted by older desktop builds cannot be recovered from the local cache. Avoid running pre-0.4.0 desktop builds against the same folder, as they can still prune it.
+- **Panel → Use Previous Panel Version** is a shortcut for selecting the previous working version. Switching does not delete recordings, but older panels may not understand data written by newer ones. Export important measurements before switching.
 - Downloaded panel builds and the Chromium profile are separate. The same local origin and profile are kept across updates, including the panel's saved multimeter recordings. Upstream does not save settings, scope captures or Bode results between visits. Data from the browser-hosted panel is not imported automatically.
 - Windows x64 builds that include the desktop updater check for a newer desktop release in the background on startup. You can also use **Settings → Check for Desktop App Updates**. The download and the launch each require confirmation. Portable updates are placed next to your current executable, without replacing it. The verification uses the project's update signature, not a Windows Authenticode signature. Linux, macOS and local test builds still update manually.
 

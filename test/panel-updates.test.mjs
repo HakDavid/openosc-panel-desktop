@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { activatePanel } from '../dist/activate-panel.js';
 import { bundleName, fetchBundle, fetchManifest, isNewer, signBundle, verifyManifest } from '../dist/panel-feed.js';
-import { panelCacheRoot, PanelStore } from '../dist/panel-store.js';
+import { emptyState, panelCacheRoot, PanelStore } from '../dist/panel-store.js';
 import { PanelUpdater } from '../dist/panel-updater.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
@@ -21,6 +21,8 @@ const make = (version) => {
 };
 const id = ({ manifest }) => manifest.release.sha256;
 const signed = ({ manifest }) => Buffer.from(JSON.stringify(manifest));
+const activate = (store, state, mount, report) =>
+  activatePanel(store, state, mount, report, [state.pending, state.current, state.previous]);
 
 test('only signed manifests are accepted and network size limits are enforced', async () => {
   const panel = make('0.18.1');
@@ -49,8 +51,8 @@ test('activation preserves the working version on integrity and rendering failur
   const unexpected = (error) => { throw error; };
 
   await store.stage(await store.readState(), first.manifest, first.bytes);
-  let state = await activatePanel(store, await store.readState(), load, unexpected);
-  assert.deepEqual(state, { current: id(first), previous: null, pending: null });
+  let state = await activate(store, await store.readState(), load, unexpected);
+  assert.deepEqual(state, { ...emptyState(), current: id(first) });
   await store.writeState(state);
 
   const damaged = Buffer.from(next.bytes);
@@ -63,23 +65,23 @@ test('activation preserves the working version on integrity and rendering failur
   assert.deepEqual(mounted, ['0.18.1']);
   await writeFile(join(root, 'bundles', bundleName(id(next))), damaged);
   const errors = [];
-  assert.deepEqual(await activatePanel(store, staged, load, (error) => errors.push(error.message)), state);
+  assert.deepEqual(await activate(store, staged, load, (error) => errors.push(error.message)), { ...state, failed: [id(next)] });
   assert.match(errors[0], /integrity check/);
 
   await store.stage(state, next.manifest, next.bytes);
-  state = await activatePanel(store, await store.readState(), load, unexpected);
-  assert.deepEqual(state, { current: id(next), previous: id(first), pending: null });
+  state = await activate(store, await store.readState(), load, unexpected);
+  assert.deepEqual(state, { ...emptyState(), current: id(next), previous: id(first) });
   await store.writeState(state);
   await store.stage(state, failing.manifest, failing.bytes);
-  assert.deepEqual(await activatePanel(store, await store.readState(), async (panel) => {
+  assert.deepEqual(await activate(store, await store.readState(), async (panel) => {
     if (panel.version === '0.20.0') throw new Error('Renderer startup failed');
     await load(panel);
-  }, (error) => errors.push(error.message)), state);
+  }, (error) => errors.push(error.message)), { ...state, failed: [id(failing)] });
   assert.equal(errors.at(-1), 'Renderer startup failed');
 
   await store.writeState({ ...state, pending: state.previous });
-  assert.deepEqual(await activatePanel(store, await store.readState(), load, unexpected),
-    { current: id(first), previous: id(next), pending: null });
+  assert.deepEqual(await activate(store, await store.readState(), load, unexpected),
+    { ...emptyState(), current: id(first), previous: id(next) });
 });
 
 test('first launch downloads a signed panel, but later launches boot offline and updates require approval', async (t) => {
@@ -102,9 +104,9 @@ test('first launch downloads a signed panel, but later launches boot offline and
 
   published = next;
   requests.length = 0;
-  assert.equal(await updater.check('0.18.1', false, async () => false), 'declined');
+  assert.equal(await updater.check(false, async () => false), 'declined');
   assert.deepEqual(requests, ['manifest.json']);
-  assert.equal(await updater.check('0.18.1', true, async () => true), 'staged');
+  assert.equal(await updater.check(true, async () => true), 'staged');
   assert.deepEqual(versions, ['0.18.1']);
 
   const offline = new PanelUpdater(root, publicKey, async () => assert.fail('cached startup must not access the network'));
@@ -112,7 +114,67 @@ test('first launch downloads a signed panel, but later launches boot offline and
   assert.deepEqual(versions, ['0.18.1', '0.19.0']);
 });
 
-test('portable storage uses the executable directory and preserves offline startup from the legacy profile', async (t) => {
+test('downloaded versions stay available offline, and a manual selection survives newer downloads', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'openosc-panel-history-test-'));
+  t.after(() => rm(root, { recursive: true }));
+  const first = make('0.9.9'), second = make('0.10.0'), third = make('0.11.0'), fourth = make('0.12.0');
+  const opened = [];
+  const boot = (updater) => updater.boot(async (panel) => opened.push(panel.version), new AbortController().signal);
+  const online = (published) => new PanelUpdater(root, publicKey, async (url) =>
+    new Response(url.pathname.endsWith('/manifest.json') ? signed(published) : published.bytes));
+  const offline = () => new PanelUpdater(root, publicKey, async () => assert.fail('cached startup must not access the network'));
+  const approve = async () => true;
+  await boot(online(first));
+  for (const published of [second, third]) {
+    const updater = online(published);
+    await boot(updater);
+    assert.equal(await updater.check(true, approve), 'staged');
+  }
+  const updater = online(fourth);
+  await boot(updater);
+  assert.equal(opened.at(-1), '0.11.0');
+  assert.deepEqual(updater.versions.map(({ version }) => version), ['0.11.0', '0.10.0', '0.9.9']);
+  assert.equal(await updater.select(id(first), async () => false), false);
+  assert.equal(await updater.select(id(first), async (version) => {
+    assert.equal(version, '0.9.9');
+    return true;
+  }), true);
+  assert.equal(opened.at(-1), '0.11.0');
+
+  const pinned = online(fourth);
+  await boot(pinned);
+  assert.equal(opened.at(-1), '0.9.9');
+  assert.equal(await pinned.check(true, approve), 'saved');
+  const cached = offline();
+  await boot(cached);
+  assert.equal(opened.at(-1), '0.9.9');
+  assert.equal(cached.selected, id(first));
+  assert.deepEqual(cached.versions.map(({ version }) => version), ['0.12.0', '0.11.0', '0.10.0', '0.9.9']);
+  assert.equal(await cached.select(null, approve), true);
+  await boot(offline());
+  assert.equal(opened.at(-1), '0.12.0');
+});
+
+test('the automatic choice falls back once and does not retry a failing cached version on every boot', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'openosc-panel-history-fallback-'));
+  t.after(() => rm(root, { recursive: true }));
+  const store = new PanelStore(root, publicKey);
+  const first = make('0.18.1'), failing = make('0.19.0');
+  await store.stage(await store.readState(), first.manifest, first.bytes);
+  await store.stage(await store.readState(), failing.manifest, failing.bytes);
+  const attempts = [];
+  const boot = () => new PanelUpdater(root, publicKey, async () => assert.fail('offline fallback must not fetch'))
+    .boot(async (panel) => {
+      attempts.push(panel.version);
+      if (panel.version === '0.19.0') throw new Error('Renderer startup failed');
+    }, new AbortController().signal);
+  assert.equal(await boot(), true);
+  assert.equal(await boot(), false);
+  assert.deepEqual(attempts, ['0.19.0', '0.18.1', '0.18.1']);
+  assert.deepEqual(await readFile(join(root, 'bundles', bundleName(id(failing)))), failing.bytes);
+});
+
+test('portable storage uses the executable directory and copies all verified versions from the legacy profile', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'openosc-panel-portable-test-'));
   t.after(() => rm(root, { recursive: true }));
   const userData = join(root, 'profile');
@@ -122,19 +184,22 @@ test('portable storage uses the executable directory and preserves offline start
   assert.throws(() => panelCacheRoot(userData, 'relative'), /not an absolute path/);
   const legacy = new PanelStore(panelCacheRoot(userData), publicKey);
   const portable = new PanelStore(portablePath, publicKey);
-  const first = make('0.18.1'), next = make('0.19.0');
+  const archived = make('0.17.9'), first = make('0.18.1'), next = make('0.19.0');
+  for (const { manifest, bytes } of [archived, first, next]) {
+    await legacy.stage(await legacy.readState(), manifest, bytes);
+  }
   const state = { current: id(first), previous: null, pending: id(next) };
-  await legacy.stage(await legacy.readState(), first.manifest, first.bytes);
-  await legacy.stage({ ...state, pending: null }, next.manifest, next.bytes);
+  await writeFile(join(panelCacheRoot(userData), 'state.json'), JSON.stringify(state));
 
   await portable.importLegacy(legacy);
   const offline = new PanelUpdater(portablePath, publicKey, async () => assert.fail('migrated startup must not access the network'));
   const opened = [];
   await offline.boot(async (panel) => opened.push(panel.version), new AbortController().signal);
   assert.deepEqual(opened, ['0.19.0']);
-  assert.deepEqual(await legacy.readState(), state);
+  assert.deepEqual(await legacy.readState(), { ...emptyState(), ...state });
+  assert.deepEqual(offline.versions.map(({ version }) => version), ['0.19.0', '0.18.1', '0.17.9']);
   assert.deepEqual(await readFile(join(portablePath, 'bundles', bundleName(id(next)))), next.bytes);
-  assert.deepEqual(await portable.readState(), { current: id(next), previous: id(first), pending: null });
+  assert.deepEqual(await portable.readState(), { ...emptyState(), current: id(next), previous: id(first) });
   await portable.importLegacy(legacy);
-  assert.deepEqual(await portable.readState(), { current: id(next), previous: id(first), pending: null });
+  assert.deepEqual(await portable.readState(), { ...emptyState(), current: id(next), previous: id(first) });
 });

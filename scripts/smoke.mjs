@@ -128,7 +128,12 @@ await import('./dist/main.js');
     assert.equal((await store.readState()).previous, firstManifest.release.sha256);
     assert.equal(await evaluate(indexedDb(false)), 'saved');
   });
-  console.log('Electron booted signed panels with network access blocked, exposed Web Serial, and preserved IndexedDB across a version swap.');
+  await store.writeState({ ...await store.readState(), selected: firstManifest.release.sha256 });
+  await inspectPanel(electron, [wrapper], profile, async (evaluate) => {
+    await until(async () => (await store.readState()).current === firstManifest.release.sha256, 'Selected older panel was not activated.');
+    assert.equal(await evaluate(indexedDb(false)), 'saved');
+  });
+  console.log('Electron switched between signed panels offline, exposed Web Serial, and preserved IndexedDB.');
 }
 
 const args = process.argv.slice(2);
