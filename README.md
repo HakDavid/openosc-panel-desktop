@@ -10,10 +10,10 @@ Install a signed desktop release for your OS when one is available. The first la
 
 **Version 0.3.0 test downloads (unsigned):**
 
-- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15265624810) — extract the ZIP and run `-setup.exe`.
-- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15265909202) — extract the ZIP and run `-portable.exe` without installing.
-- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15266152371) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
-- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46151812604/artifacts/15264969849) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
+- [Windows x64 installer (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46152741305/artifacts/15265998811) — extract the ZIP and run `-setup.exe`.
+- [Windows x64 portable (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46152741305/artifacts/15265414843) — extract the ZIP and run `-portable.exe` without installing.
+- [Linux x64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46152741305/artifacts/15265783836) — includes a `.deb` for Debian/Ubuntu and an AppImage that does not require installation.
+- [macOS Apple Silicon / ARM64 (ZIP)](https://github.com/HakDavid/openosc-panel-desktop/actions/runs/46152741305/artifacts/15266362006) — includes a `.dmg` and a zipped `.app`. This build is not notarized, so macOS may block it.
 
 Sign in to GitHub to download these ZIPs. If a link has expired or you want a newer build, open the [desktop workflow](https://github.com/HakDavid/openosc-panel-desktop/actions/workflows/desktop.yml), select a successful run on `main`, and look under **Artifacts**.
 
