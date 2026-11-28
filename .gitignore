@@ -1,0 +1,6 @@
+node_modules/
+dist/
+release/
+.panel-dev/
+*.pem
+!panel-public-key.pem

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import electron from 'electron';
+
+async function until(read, message) {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    const value = await read();
+    if (value) return value;
+    await delay(100);
+  }
+  throw new Error(message);
+}
+
+async function inspectPanel(profile, inspect) {
+  const child = spawn(electron, ['.', '--dev-panel', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
+    '--host-resolver-rules=MAP * ~NOTFOUND'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const exited = once(child, 'close');
+  let logs = '';
+  child.stderr.setEncoding('utf8').on('data', (data) => { logs += data; });
+  try {
+    const endpoint = await until(() => {
+      if (child.exitCode !== null) throw new Error(`Electron exited (${child.exitCode}): ${logs}`);
+      return /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(logs)?.[1];
+    }, 'Electron debugging endpoint not available.');
+    const page = await until(async () => {
+      const response = await fetch(`http://127.0.0.1:${endpoint}/json/list`, { signal: AbortSignal.timeout(2000) });
+      return (await response.json()).find((target) => target.url === 'openosc://panel/');
+    }, `Panel did not load. Electron output: ${logs}`);
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    try {
+      await once(ws, 'open', { signal: AbortSignal.timeout(5000) });
+      let id = 0;
+      const evaluate = async (expression) => {
+        const requestId = ++id;
+        const { promise, resolve, reject } = Promise.withResolvers();
+        const signal = AbortSignal.timeout(12_000);
+        signal.addEventListener('abort', () => reject(new Error('Electron runtime evaluation timed out.')), { once: true });
+        ws.addEventListener('message', function listener(event) {
+          const response = JSON.parse(event.data);
+          if (response.id !== requestId) return;
+          ws.removeEventListener('message', listener);
+          if (response.error || response.result.exceptionDetails) {
+            reject(new Error(JSON.stringify(response.error ?? response.result.exceptionDetails)));
+          } else resolve(response.result.result.value);
+        }, { signal });
+        ws.send(JSON.stringify({ id: requestId, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+        return promise;
+      };
+      await until(() => evaluate("document.getElementById('root')?.childElementCount > 0"), `Panel did not render. Electron output: ${logs}`);
+      assert.deepEqual(await evaluate(`(async () => ({
+        secure: isSecureContext, origin: location.origin, require: typeof require, process: typeof process,
+        serial: Array.isArray(await navigator.serial.getPorts())
+      }))()`), { secure: true, origin: 'openosc://panel', require: 'undefined', process: 'undefined', serial: true });
+      await inspect(evaluate);
+    } finally {
+      ws.close();
+    }
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await exited;
+  }
+}
+
+const indexedDb = (write) => `(async () => {
+  const db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open('desktop-smoke');
+    open.onupgradeneeded = () => open.result.createObjectStore('records');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => resolve(open.result);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction('records', ${JSON.stringify(write ? 'readwrite' : 'readonly')});
+      const store = transaction.objectStore('records');
+      const request = ${write ? "store.put('saved', 'check')" : "store.get('check')"};
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+})()`;
+
+const profile = await mkdtemp(join(tmpdir(), 'openosc-desktop-smoke-'));
+try {
+  await inspectPanel(profile, (evaluate) => evaluate(indexedDb(true)));
+  await inspectPanel(profile, async (evaluate) => assert.equal(await evaluate(indexedDb(false)), 'saved'));
+  console.log('Electron rendered locally with external DNS disabled; Web Serial is exposed and IndexedDB persisted after restart.');
+} finally {
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
