@@ -44,21 +44,21 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-setup
+          name: OpenOSC-Panel-Desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-setup
           path: release/*-setup.exe
           if-no-files-found: error
       - name: Upload Windows portable executable
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-portable
+          name: OpenOSC-Panel-Desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-portable
           path: release/*-portable.exe
           if-no-files-found: error
       - name: Upload macOS and Linux packages
         if: runner.os != 'Windows'
         uses: actions/upload-artifact@v6
         with:
-          name: desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+          name: OpenOSC-Panel-Desktop-${{ steps.desktop.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
           path: |
             release/*.dmg
             release/*.zip

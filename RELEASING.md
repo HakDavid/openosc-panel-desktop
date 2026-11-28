@@ -25,7 +25,7 @@ Once configured, publishing a panel version does not require a new desktop packa
 
 Run `npm run package` on each target OS to write installers to `release/`. The [desktop workflow](.github/workflows/desktop.yml) runs tests and uploads unsigned build artifacts for inspection. It does not publish an end-user release. An installer built without the configured panel public key cannot download the panel.
 
-The run's **Artifacts** section lists ZIP downloads named `desktop-<version>-<os>-<arch>`, using the desktop version from `package.json`. On Windows, the installer and portable executable are uploaded separately, with `-setup` and `-portable` suffixes. Sign in to GitHub to download an artifact.
+The run's **Artifacts** section lists ZIP downloads named `OpenOSC-Panel-Desktop-<version>-<os>-<arch>`, using the desktop version from `package.json`. On Windows, the installer and portable executable are uploaded separately, with `-setup` and `-portable` suffixes. Sign in to GitHub to download an artifact.
 
 For a public wrapper release, build from the intended desktop version with its panel public key in place. Provide release signing credentials securely to electron-builder: a trusted Windows Authenticode certificate, or a macOS Developer ID Application certificate and notarization credentials. Test the resulting artifact and attach the signed packages to a separate desktop release (for example `desktop-v0.4.0`), not to `panel-feed`.
 
