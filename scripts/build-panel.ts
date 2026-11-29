@@ -44,10 +44,12 @@ try {
 
   const pwaPath = join(checkout, 'src', 'pwa.ts');
   const pwa = await readFile(pwaPath, 'utf8');
-  const browserOnly = "if (import.meta.env.PROD && 'serviceWorker' in navigator) {";
-  if (pwa.split(browserOnly).length !== 2) throw new Error('Upstream PWA bootstrap changed; review the desktop adaptation.');
-  const desktopGuard = "if (import.meta.env.PROD && import.meta.env.VITE_OPENOSC_DESKTOP !== '1' && 'serviceWorker' in navigator) {";
-  await writeFile(pwaPath, pwa.replace(browserOnly, desktopGuard));
+  const browserOnly = /^if \(import\.meta\.env\.PROD && 'serviceWorker' in navigator(?: && location\.protocol !== 'file:')?\) \{$/gm;
+  if ([...pwa.matchAll(browserOnly)].length !== 1) {
+    throw new Error(`Upstream PWA bootstrap changed in ${tag}; review the desktop adaptation.`);
+  }
+  await writeFile(pwaPath, pwa.replace(browserOnly, (guard) =>
+    guard.replace('import.meta.env.PROD', "import.meta.env.PROD && import.meta.env.VITE_OPENOSC_DESKTOP !== '1'")));
 
   const entryPath = join(checkout, 'src', 'main.tsx');
   const entry = await readFile(entryPath, 'utf8');
