@@ -4,21 +4,29 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { encodePanel, isVersion } from '../src/bundle.ts';
 
-const upstream = 'https://github.com/Fyfar/openosc-panel';
+const upstream = new URL('https://github.com/Fyfar/openosc-panel');
 const npm = process.env.npm_execpath;
 if (!npm) throw new Error('Run this script with npm run panel:build.');
 
 const args = process.argv.slice(2);
 const runChecks = args.includes('--check');
 const [requestedTag, output = '.panel-dev/panel.json.gz'] = args.filter((arg) => arg !== '--check');
-async function latestTag() {
-  const response = await fetch('https://api.github.com/repos/Fyfar/openosc-panel/releases/latest', {
+async function latestTag(): Promise<string> {
+  const latest = new URL(`${upstream}/releases/latest`);
+  const response = await fetch(latest, {
+    redirect: 'manual',
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new Error(`Upstream release lookup failed (HTTP ${response.status}).`);
-  const release: unknown = await response.json();
-  if (!release || typeof release !== 'object' || !('tag_name' in release)) throw new Error('Upstream release has no tag.');
-  return release.tag_name;
+  const location = response.headers.get('location');
+  if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+    throw new Error(`Upstream release lookup failed (HTTP ${response.status}; expected a release redirect).`);
+  }
+  const release = new URL(location, latest);
+  const tagPath = `${upstream.pathname}/releases/tag/`;
+  if (release.origin !== upstream.origin || !release.pathname.startsWith(tagPath)) {
+    throw new Error('Upstream release redirect does not point to a release in the expected repository.');
+  }
+  return release.pathname.slice(tagPath.length);
 }
 const tag = requestedTag ?? await latestTag();
 if (typeof tag !== 'string' || !tag.startsWith('v') || !isVersion(tag.slice(1))) {

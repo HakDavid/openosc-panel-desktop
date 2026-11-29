@@ -4,7 +4,7 @@ This guide is for maintainers. For installation, offline use, and what happens w
 
 ## Publish panel updates
 
-The [panel feed workflow](.github/workflows/panel-feed.yml) polls the upstream's latest stable GitHub release every four hours and can also be started manually. It builds from that tag and records the exact Git commit in the manifest. The build job has no signing credentials. It adapts the upstream PWA for local storage management, while leaving its unsaved-data warning in place. If upstream changes the code the adaptation relies on, the build fails rather than publishing an untested bundle. The bundled upstream MIT license remains available with the panel.
+The [panel feed workflow](.github/workflows/panel-feed.yml) polls the upstream's latest stable GitHub release every four hours and can also be started manually. It resolves the tag from GitHub's public `releases/latest` redirect without using the REST API or a token. It builds from that tag and records the exact Git commit in the manifest. The build job has no signing credentials. It adapts the upstream PWA for local storage management, while leaving its unsaved-data warning in place. If upstream changes the code the adaptation relies on, the build fails rather than publishing an untested bundle. The bundled upstream MIT license remains available with the panel.
 
 One-time setup in `HakDavid/openosc-panel-desktop`:
 
