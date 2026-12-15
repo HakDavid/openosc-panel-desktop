@@ -49,7 +49,7 @@ No physical device was available for development. USB communication, reconnects 
 
 ### Desktop settings
 
-- **Settings → Language → System Default** follows the primary system language: Czech or German when supported, otherwise English. You can also select English, Czech or German manually for the desktop menus, loading screen and dialogs. The upstream OpenOSC web panel remains in English.
+- **Settings → Language → System Default** follows the primary system language: Czech or German when supported, otherwise English. You can also select English, Czech or German manually for the desktop menus, loading screen and dialogs. The upstream panel's language is controlled separately.
 - **Settings → Panel Storage Folder → Choose Storage Folder…** lets you select a parent folder. The app creates `OpenOsc_PanelRepositories` inside it. If that location has no panel cache, verified versions are copied from the old cache. If it already has a cache, the app uses that cache without replacing it. The original folder is not deleted. Use **Use Default Storage Folder** to restore the normal location. Quit and reopen the app to apply a folder change.
 - Folder selection is available in installed and portable downloads, not in local development builds that bundle the panel. Language and folder preferences are kept in the user profile. Each Windows portable location has its own preferences, so moving its executable and default cache does not necessarily transfer a custom folder selection. Changing the cache location does not move recordings.
 

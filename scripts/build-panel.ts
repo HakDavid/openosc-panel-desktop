@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { encodePanel, isVersion } from '../src/bundle.ts';
+import { addReadinessMarker } from './panel-entry.ts';
 
 const upstream = new URL('https://github.com/Fyfar/openosc-panel');
 const npm = process.env.npm_execpath;
@@ -53,9 +54,7 @@ try {
 
   const entryPath = join(checkout, 'src', 'main.tsx');
   const entry = await readFile(entryPath, 'utf8');
-  const app = '<App />';
-  if (entry.split(app).length !== 2) throw new Error('Upstream panel entry changed; review the desktop readiness marker.');
-  await writeFile(entryPath, entry.replace(app, `${app}\n      <span id="openosc-desktop-ready" hidden />`));
+  await writeFile(entryPath, addReadinessMarker(entry));
 
   for (const args of [['ci'], ['run', 'build'], ...(runChecks ? [['run', 'check']] : [])]) {
     execFileSync(process.execPath, [npm, ...args], {

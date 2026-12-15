@@ -130,7 +130,8 @@ await import('./dist/main.js');
   await inspectPanel(electron, [wrapper], profile, async (evaluate) => {
     await until(async () => (await store.readState()).current === firstManifest.release.sha256, 'First panel was not activated.');
     await until(() => evaluate(`Array.from(document.querySelectorAll('header span, div.text-lg.font-semibold'))
-      .some((label) => label.textContent.trim() === 'OpenOSC Panel Desktop')`), 'Panel heading was not branded.');
+      .some((label) => Array.from(label.childNodes).some((node) =>
+        node.nodeType === Node.TEXT_NODE && node.textContent.trim() === 'OpenOSC Panel Desktop'))`), 'Panel heading was not branded.');
     await evaluate(`(() => {
       const fixture = document.createElement('header');
       fixture.id = 'desktop-branding-test';
